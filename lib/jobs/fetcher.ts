@@ -45,12 +45,17 @@ export interface PoliteFetchResult {
 }
 
 export interface PoliteFetcherOptions {
-  /** Exact hostnames this fetcher may contact. Everything else is refused. */
+  /**
+   * Hosts this fetcher may contact; everything else is refused. Each entry is
+   * an exact hostname ("api.lever.co") or a one-label wildcard
+   * ("*.recruitee.com"): see {@link HostAllowlist}.
+   */
   allowedHosts: string[];
   userAgent?: string;
-  /** Minimum gap between requests to the same host. robots.txt Crawl-delay can raise it. */
+  /** Minimum gap between requests under one allowlist entry. robots.txt Crawl-delay can raise it. */
   minDelayMs?: number;
   maxJitterMs?: number;
+  /** Per-run cap per allowlist entry (one exact host, or every tenant under one wildcard). */
   maxRequestsPerHost?: number;
   /** Retries for 429/503 (honoring Retry-After) and other 5xx. */
   maxRetries?: number;
@@ -73,6 +78,50 @@ interface RobotsRules {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** One DNS label: letters, digits and inner hyphens, at most 63 characters. */
+const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * The fetcher's host allowlist. Exact entries match one hostname. A wildcard
+ * entry "*.recruitee.com" matches exactly one extra label in front of the
+ * suffix ("acme.recruitee.com"), never the bare suffix, deeper names
+ * ("a.b.recruitee.com"), look-alikes ("evilrecruitee.com") or names that only
+ * contain it ("recruitee.com.evil.test"). Vendors that give each employer a
+ * subdomain need this; custom domains are never matched.
+ */
+export class HostAllowlist {
+  private readonly exact = new Set<string>();
+  /** Suffixes with their leading dot (".recruitee.com"), mapped to the rule that allowed them. */
+  private readonly suffixes = new Map<string, string>();
+
+  constructor(entries: string[]) {
+    for (const raw of entries) {
+      const entry = raw.trim().toLowerCase();
+      const labels = (entry.startsWith("*.") ? entry.slice(2) : entry).split(".");
+      // A wildcard needs at least two labels after it, so "*.com" can't allow a whole TLD.
+      const minLabels = entry.startsWith("*.") ? 2 : 1;
+      if (labels.length < minLabels || !labels.every((label) => DNS_LABEL.test(label))) {
+        throw new Error(`Invalid allowlist entry: ${raw}`);
+      }
+      if (entry.startsWith("*.")) this.suffixes.set(entry.slice(1), entry);
+      else this.exact.add(entry);
+    }
+  }
+
+  /**
+   * The rule that allows `host` ("api.lever.co" or "*.recruitee.com"), or null.
+   * Requests are paced per rule, so every tenant of one vendor shares a budget.
+   */
+  match(host: string): string | null {
+    const name = host.toLowerCase();
+    if (this.exact.has(name)) return name;
+    for (const [suffix, rule] of this.suffixes) {
+      if (name.endsWith(suffix) && DNS_LABEL.test(name.slice(0, -suffix.length))) return rule;
+    }
+    return null;
+  }
+}
+
 function parseRetryAfter(value: string | null, now: number): number | null {
   if (!value) return null;
   const seconds = Number(value);
@@ -83,19 +132,22 @@ function parseRetryAfter(value: string | null, now: number): number | null {
 
 export class PoliteFetcher {
   readonly userAgent: string;
-  private readonly allowedHosts: Set<string>;
+  private readonly allowlist: HostAllowlist;
   private readonly options: Required<
     Omit<PoliteFetcherOptions, "allowedHosts" | "userAgent" | "onRequest">
   > & { onRequest?: (entry: FetchAuditEntry) => void };
+  // Pacing state is keyed by allowlist rule (see HostAllowlist.match), so
+  // "*.recruitee.com" tenants share one delay, Crawl-delay and request cap.
   private readonly lastRequestAt = new Map<string, number>();
-  private readonly hostDelayMs = new Map<string, number>();
-  private readonly requestsPerHost = new Map<string, number>();
+  private readonly ruleDelayMs = new Map<string, number>();
+  private readonly requestsPerRule = new Map<string, number>();
+  /** Blocked hostnames, plus whole rules after a bot challenge. */
   private readonly blockedHosts = new Map<string, string>();
   private readonly robotsCache = new Map<string, RobotsRules>();
   requestCount = 0;
 
   constructor(options: PoliteFetcherOptions) {
-    this.allowedHosts = new Set(options.allowedHosts.map((host) => host.toLowerCase()));
+    this.allowlist = new HostAllowlist(options.allowedHosts);
     this.userAgent = options.userAgent ?? buildUserAgent();
     this.options = {
       minDelayMs: options.minDelayMs ?? 1000,
@@ -116,7 +168,14 @@ export class PoliteFetcher {
 
   /** Why a host was blocked during this run, if it was. */
   blockedReason(host: string): string | undefined {
-    return this.blockedHosts.get(host.toLowerCase());
+    const name = host.toLowerCase();
+    const rule = this.allowlist.match(name);
+    return this.blockedHosts.get(name) ?? (rule ? this.blockedHosts.get(rule) : undefined);
+  }
+
+  /** The allowlist rule for a host already accepted by checkUrl. */
+  private ruleFor(host: string): string {
+    return this.allowlist.match(host) ?? host.toLowerCase();
   }
 
   private checkUrl(rawUrl: string): URL {
@@ -133,10 +192,10 @@ export class PoliteFetcher {
       throw new FetchPolicyError(`Credentials and custom ports are not allowed: ${rawUrl}`, rawUrl, null, true);
     }
     const host = url.hostname.toLowerCase();
-    if (!this.allowedHosts.has(host)) {
+    if (!this.allowlist.match(host)) {
       throw new FetchPolicyError(`Host not on the allowlist: ${host}`, rawUrl, null, true);
     }
-    const blocked = this.blockedHosts.get(host);
+    const blocked = this.blockedReason(host);
     if (blocked) {
       throw new FetchPolicyError(`Host ${host} is blocked for this run: ${blocked}`, rawUrl, null, true);
     }
@@ -144,24 +203,25 @@ export class PoliteFetcher {
   }
 
   private async pace(host: string): Promise<void> {
-    const count = this.requestsPerHost.get(host) ?? 0;
+    const rule = this.ruleFor(host);
+    const count = this.requestsPerRule.get(rule) ?? 0;
     if (count >= this.options.maxRequestsPerHost) {
       throw new FetchPolicyError(
-        `Per-run request cap (${this.options.maxRequestsPerHost}) reached for ${host}`,
+        `Per-run request cap (${this.options.maxRequestsPerHost}) reached for ${rule}`,
         `https://${host}/`,
         null,
         true,
       );
     }
-    const last = this.lastRequestAt.get(host);
+    const last = this.lastRequestAt.get(rule);
     if (last !== undefined) {
-      const delay = Math.max(this.options.minDelayMs, this.hostDelayMs.get(host) ?? 0);
+      const delay = Math.max(this.options.minDelayMs, this.ruleDelayMs.get(rule) ?? 0);
       const jitter = Math.floor(this.options.random() * this.options.maxJitterMs);
       const waitMs = last + delay + jitter - this.options.now();
       if (waitMs > 0) await this.options.sleep(waitMs);
     }
-    this.lastRequestAt.set(host, this.options.now());
-    this.requestsPerHost.set(host, count + 1);
+    this.lastRequestAt.set(rule, this.options.now());
+    this.requestsPerRule.set(rule, count + 1);
     this.requestCount += 1;
   }
 
@@ -241,12 +301,22 @@ export class PoliteFetcher {
         const robot = robotsParser(robotsUrl.toString(), text);
         const crawlDelay = robot.getCrawlDelay(USER_AGENT_TOKEN);
         if (crawlDelay && crawlDelay > 0) {
-          this.hostDelayMs.set(url.hostname.toLowerCase(), Math.min(crawlDelay, 60) * 1000);
+          // Applied to the whole rule: the largest Crawl-delay any tenant asks for wins.
+          const rule = this.ruleFor(url.hostname);
+          const delayMs = Math.min(crawlDelay, 60) * 1000;
+          this.ruleDelayMs.set(rule, Math.max(this.ruleDelayMs.get(rule) ?? 0, delayMs));
         }
         rules = { allowAll: false, disallowAll: false, robot };
       } else if (response.status >= 300 && response.status < 500) {
         // RFC 9309 §2.3.1.3: "unavailable" robots.txt; a crawler may access any resource.
-        this.audit(robotsUrl, response.status, 0, "robots.txt unavailable: no rules");
+        // Redirects aren't followed here: the target may be off the allowlist (a custom domain).
+        const location = response.headers.get("location");
+        this.audit(
+          robotsUrl,
+          response.status,
+          0,
+          `robots.txt unavailable: no rules${location ? ` (redirects to ${location})` : ""}`,
+        );
         rules = { allowAll: true, disallowAll: false };
       } else {
         this.audit(robotsUrl, response.status, 0, "robots.txt unreachable: disallow all");
@@ -318,6 +388,8 @@ export class PoliteFetcher {
         const reason = challenge ? `bot challenge (${challenge})` : `HTTP ${status}`;
         this.audit(url, status, 0, `blocked: ${reason}`);
         this.blockedHosts.set(url.hostname.toLowerCase(), reason);
+        // A bot challenge is the vendor's defense, not one tenant's setting: stop the whole rule.
+        if (challenge) this.blockedHosts.set(this.ruleFor(url.hostname), reason);
         throw new FetchPolicyError(`${url.hostname} refused the request (${reason}); stopping`, url.toString(), status, true);
       }
 

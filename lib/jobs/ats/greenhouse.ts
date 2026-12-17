@@ -36,6 +36,7 @@ export const greenhouse: AtsAdapter = {
   label: "Greenhouse",
   hosts: ["boards-api.greenhouse.io"],
   basisUrl: "https://docs.greenhouse.io/job-board.html",
+  unknownSlugReturns404: true,
   boardUrl: (slug) => `https://job-boards.greenhouse.io/${encodeURIComponent(slug)}`,
   listUrl: (slug) =>
     `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs?content=true`,

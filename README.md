@@ -177,11 +177,14 @@ design: [docs/research/automated-job-search.md](docs/research/automated-job-sear
 
 Postings come only from sources whose terms allow automated access:
 
-- **Employer job boards.** The public Greenhouse, Lever and Ashby job-board APIs for the companies
-  you add on the Sources page (paste a board link such as `jobs.lever.co/acme`). Requests go through
-  `lib/jobs/fetcher.ts`, which allows only those API hosts, honors robots.txt and `Crawl-delay`,
-  sends an honest User-Agent, paces requests, uses ETags, and stops on 401/403/429 rather than
-  retrying around them.
+- **Employer job boards.** The public, documented job-board APIs and feeds of Greenhouse, Lever,
+  Ashby, Workable, Recruitee, Gem, Pinpoint, Teamtailor (RSS) and Personio (XML) for the companies
+  you add on the Sources page (paste a board link such as `jobs.lever.co/acme` or
+  `acme.recruitee.com`). Requests go through `lib/jobs/fetcher.ts`, which allows only those vendors'
+  hosts (for vendors with one subdomain per employer, exactly one label under the vendor's domain,
+  so custom careers domains are not supported), honors robots.txt and `Crawl-delay`, sends an honest
+  User-Agent, paces requests per vendor, uses ETags, and stops on 401/403/429 rather than retrying
+  around them.
 - **Your job-alert emails.** LinkedIn, Indeed, Dice, Built In and other boards are reached only
   through the alert emails they send you, read from Gmail with a read-only token by a local script.
   The boards themselves are never contacted. Setup: [docs/gmail-setup.md](docs/gmail-setup.md).

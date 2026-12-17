@@ -35,7 +35,9 @@ export function sourceDefinitions(): SourceDefinition[] {
     {
       key: ATS_SOURCE_KEY,
       label: "Employer job boards",
-      description: "Public Greenhouse, Lever and Ashby job-board APIs for the companies you watch.",
+      description: `Public job-board APIs and feeds (${Object.values(ATS_ADAPTERS)
+        .map((adapter) => adapter.label)
+        .join(", ")}) for the companies you watch.`,
       tosClass: "allowed",
       basisUrls: Object.values(ATS_ADAPTERS).map((adapter) => adapter.basisUrl),
       intervalMinutes: intervalFromEnv("JOB_ATS_INTERVAL_MINUTES", 360),

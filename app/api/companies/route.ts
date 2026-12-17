@@ -22,8 +22,8 @@ export async function GET() {
 }
 
 /**
- * Adds a company to watch. Accepts { url } (a Greenhouse, Lever or Ashby
- * board or job link) or { vendor, slug }, plus an optional { name }.
+ * Adds a company to watch. Accepts { url } (a board or job link on one of
+ * the ATSs in lib/jobs/ats) or { vendor, slug }, plus an optional { name }.
  * The board is checked with one request before it is saved.
  */
 export async function POST(request: Request) {
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error:
-              "That link isn't a Greenhouse, Lever or Ashby board. Open the company's careers page, click a job, and paste the job-board link (e.g. job-boards.greenhouse.io/acme, jobs.lever.co/acme, jobs.ashbyhq.com/acme).",
+              "That link isn't a supported job board (Greenhouse, Lever, Ashby, Workable, Recruitee, Gem, Pinpoint, Teamtailor or Personio). Open the company's careers page, click a job, and paste the job-board link (e.g. jobs.lever.co/acme, apply.workable.com/acme, acme.recruitee.com). Careers sites on the company's own domain can't be added, including Recruitee and Teamtailor custom domains: use the acme.recruitee.com or acme.teamtailor.com address instead.",
           },
           { status: 400 },
         );

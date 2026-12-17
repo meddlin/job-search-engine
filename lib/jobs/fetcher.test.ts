@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 
-import { buildUserAgent, FetchPolicyError, PoliteFetcher, type FetchAuditEntry } from "./fetcher";
+import { buildUserAgent, FetchPolicyError, HostAllowlist, PoliteFetcher, type FetchAuditEntry } from "./fetcher";
 
 type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
 
@@ -175,6 +175,123 @@ describe("PoliteFetcher", () => {
     expect(audit.map((entry) => [entry.path, entry.status])).toEqual([
       ["/robots.txt", 200],
       ["/jobs", 200],
+    ]);
+  });
+});
+
+describe("HostAllowlist", () => {
+  const allowlist = new HostAllowlist(["api.lever.co", "*.recruitee.com", "*.jobs.personio.de"]);
+
+  it.each([
+    ["api.lever.co", "api.lever.co"],
+    ["API.Lever.co", "api.lever.co"],
+    ["acme.recruitee.com", "*.recruitee.com"],
+    ["acme-inc.recruitee.com", "*.recruitee.com"],
+    ["acme.jobs.personio.de", "*.jobs.personio.de"],
+  ])("allows %s by %s", (host, rule) => {
+    expect(allowlist.match(host)).toBe(rule);
+  });
+
+  it.each([
+    "recruitee.com",
+    "evilrecruitee.com",
+    "recruitee.com.evil.test",
+    "acme.recruitee.com.evil.test",
+    "a.b.recruitee.com",
+    "acme.recruitee.com.",
+    "-acme.recruitee.com",
+    "acme-.recruitee.com",
+    "acme_inc.recruitee.com",
+    ".recruitee.com",
+    "jobs.personio.de",
+    "acme.personio.de",
+    "x.api.lever.co",
+    "lever.co",
+  ])("rejects %s", (host) => {
+    expect(allowlist.match(host)).toBeNull();
+  });
+
+  it.each(["*.com", "*", "*.*.example.com", "exa mple.com", "*.example..com", ""])(
+    "refuses the over-broad or malformed entry %j",
+    (entry) => {
+      expect(() => new HostAllowlist([entry])).toThrow(/Invalid allowlist entry/);
+    },
+  );
+});
+
+describe("PoliteFetcher with wildcard hosts", () => {
+  const options = { allowedHosts: ["*.recruitee.com", "www.workable.com", "apply.workable.com"] };
+
+  it("refuses look-alike hosts before sending anything", async () => {
+    const { fetcher, fetchImpl } = setup(robotsAllowAll, options);
+    for (const url of [
+      "https://recruitee.com/api/offers/",
+      "https://evilrecruitee.com/api/offers/",
+      "https://recruitee.com.evil.test/api/offers/",
+      "https://a.b.recruitee.com/api/offers/",
+    ]) {
+      await expect(fetcher.get(url)).rejects.toThrow(/allowlist/);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("reads each tenant's own robots.txt but paces all tenants of a vendor together", async () => {
+    const { fetcher, fetchImpl, sleeps } = setup(
+      (url) => {
+        if (url === "https://beta.recruitee.com/robots.txt") return new Response("User-agent: *\nCrawl-delay: 4\n");
+        if (url.endsWith("/robots.txt")) return robotsAllowAll();
+        return new Response('{"offers":[]}');
+      },
+      { ...options, minDelayMs: 1000 },
+    );
+    await fetcher.get("https://alpha.recruitee.com/api/offers/");
+    await fetcher.get("https://beta.recruitee.com/api/offers/");
+    await fetcher.get("https://alpha.recruitee.com/api/offers/");
+    expect(fetchImpl.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://alpha.recruitee.com/robots.txt",
+      "https://alpha.recruitee.com/api/offers/",
+      "https://beta.recruitee.com/robots.txt",
+      "https://beta.recruitee.com/api/offers/",
+      "https://alpha.recruitee.com/api/offers/",
+    ]);
+    // One shared gap across tenants; once beta's robots.txt asks for 4 s, every tenant waits 4 s.
+    expect(sleeps).toEqual([1000, 1000, 4000, 4000]);
+  });
+
+  it("blocks one tenant on a plain 403, but the whole vendor on a bot challenge", async () => {
+    const { fetcher } = setup((url) => {
+      if (url.endsWith("/robots.txt")) return new Response("", { status: 404 });
+      if (url.startsWith("https://closed.")) return new Response("", { status: 403 });
+      if (url.startsWith("https://walled.")) return new Response("", { status: 403, headers: { "cf-mitigated": "challenge" } });
+      return new Response("ok");
+    }, options);
+    await expect(fetcher.get("https://closed.recruitee.com/api/offers/")).rejects.toThrow(/HTTP 403/);
+    await expect(fetcher.get("https://open.recruitee.com/api/offers/")).resolves.toMatchObject({ status: 200 });
+    await expect(fetcher.get("https://walled.recruitee.com/api/offers/")).rejects.toThrow(/bot challenge/);
+    await expect(fetcher.get("https://open.recruitee.com/api/offers/")).rejects.toThrow(/blocked for this run/);
+    expect(fetcher.blockedReason("other.recruitee.com")).toMatch(/challenge/);
+  });
+
+  it("follows a redirect to another allowed host and checks that host's robots.txt", async () => {
+    const { fetcher, fetchImpl } = setup((url) => {
+      if (url.endsWith("/robots.txt")) return robotsAllowAll();
+      if (url.startsWith("https://www.workable.com/")) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "https://apply.workable.com/api/v1/widget/accounts/acme?details=true" },
+        });
+      }
+      return new Response('{"jobs":[]}');
+    }, options);
+    await expect(fetcher.get("https://www.workable.com/api/accounts/acme?details=true")).resolves.toMatchObject({
+      url: "https://apply.workable.com/api/v1/widget/accounts/acme?details=true",
+      status: 200,
+    });
+    expect(fetchImpl.mock.calls.map(([url]) => new URL(String(url)).host + new URL(String(url)).pathname)).toEqual([
+      "www.workable.com/robots.txt",
+      "www.workable.com/api/accounts/acme",
+      "apply.workable.com/robots.txt",
+      "apply.workable.com/api/v1/widget/accounts/acme",
     ]);
   });
 });

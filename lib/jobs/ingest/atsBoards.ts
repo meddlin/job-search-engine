@@ -36,7 +36,7 @@ export async function checkBoard(
 ): Promise<BoardCheck> {
   const adapter = ATS_ADAPTERS[vendor];
   try {
-    const response = await fetcher.get(adapter.listUrl(slug));
+    const response = await fetcher.get(adapter.listUrl(slug), { accept: adapter.accept });
     if (response.status === 404 || !response.body) {
       return { ok: false, status: response.status, jobCount: 0, companyName: null, sampleTitles: [], error: "Board not found" };
     }
@@ -125,7 +125,7 @@ export async function runAtsIngest(options: AtsIngestOptions): Promise<RunSummar
       }
       const now = new Date();
       try {
-        const response = await fetcher.get(adapter.listUrl(company.atsSlug), { etag: company.etag });
+        const response = await fetcher.get(adapter.listUrl(company.atsSlug), { etag: company.etag, accept: adapter.accept });
 
         if (response.notModified) {
           notModified += 1;
@@ -155,7 +155,8 @@ export async function runAtsIngest(options: AtsIngestOptions): Promise<RunSummar
           if (result.outcome === "updated" || result.outcome === "merged") stats.updatedCount += 1;
         }
 
-        const complete = parsed.reportedTotal === null || parsed.rawCount >= parsed.reportedTotal;
+        const complete =
+          parsed.complete !== false && (parsed.reportedTotal === null || parsed.rawCount >= parsed.reportedTotal);
         if (complete) {
           stats.closedCount += await markMissing(company.id, adapter.vendor, seen, now);
         }

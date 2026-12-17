@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<workzag-jobs>
+
+<position>
+    <id>900001</id>
+    <subcompany>Acme GmbH &amp; Co. KG</subcompany>
+    <office>Munich</office>
+    <additionalOffices>
+        <office>Berlin</office>
+        <office>Munich</office>
+    </additionalOffices>
+    <department>Engineering</department>
+    <recruitingCategory>Tech</recruitingCategory>
+    <name>Senior Backend Engineer (d/f/m)</name>
+    <jobDescriptions>
+        <jobDescription>
+            <name>Your mission</name>
+            <value><![CDATA[<p>Scale the <b>payroll</b> engine.</p>]]></value>
+        </jobDescription>
+        <jobDescription>
+            <name>Your profile</name>
+            <value><![CDATA[<ul><li>Kotlin</li></ul>]]></value>
+        </jobDescription>
+        <jobDescription>
+            <name>Empty section</name>
+            <value><![CDATA[]]></value>
+        </jobDescription>
+    </jobDescriptions>
+    <employmentType>permanent</employmentType>
+    <seniority>experienced</seniority>
+    <schedule>full-time</schedule>
+    <yearsOfExperience>5-7</yearsOfExperience>
+    <keywords>kotlin,backend</keywords>
+    <occupation>software_development</occupation>
+    <occupationCategory>it_software</occupationCategory>
+    <createdAt>2026-12-03T10:48:46+0200</createdAt>
+    <applyUrl>https://acme.jobs.personio.de/job/900001</applyUrl>
+</position>
+
+<position>
+    <id>900002</id>
+    <office>Remote (EU)</office>
+    <name>Security Analyst (d/f/m)</name>
+    <jobDescriptions></jobDescriptions>
+    <schedule>full-or-part-time</schedule>
+    <createdAt>2026-12-01T08:00:00+00:00</createdAt>
+</position>
+
+<position>
+    <name>Position without an id is skipped</name>
+</position>
+
+</workzag-jobs>

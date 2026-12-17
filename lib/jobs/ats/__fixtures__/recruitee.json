@@ -1,0 +1,51 @@
+{
+  "offers": [
+    {
+      "id": 4101,
+      "guid": "abcd1",
+      "slug": "senior-software-engineer",
+      "title": "Senior Software Engineer",
+      "status": "published",
+      "company_name": "Acme B.V.",
+      "description": "<p>Build the payments core.</p>",
+      "requirements": "<p>Five years of Elixir.</p>",
+      "department": "Engineering",
+      "careers_url": "https://acme.recruitee.com/o/senior-software-engineer",
+      "careers_apply_url": "https://acme.recruitee.com/o/senior-software-engineer/c/new",
+      "created_at": "2026-11-28 08:00:00 UTC",
+      "published_at": "2026-12-01 09:30:00 UTC",
+      "updated_at": "2026-12-10 12:00:00 UTC",
+      "remote": false,
+      "hybrid": true,
+      "on_site": false,
+      "location": "New York, New York, United States",
+      "country_code": "US",
+      "locations": [
+        { "id": 1, "name": "NYC office", "city": "New York", "state": "New York", "country": "United States", "country_code": "US" }
+      ],
+      "employment_type_code": "fulltime_permanent",
+      "salary": { "min": "150000", "max": "190000", "period": "year", "currency": "usd" }
+    },
+    {
+      "id": 4102,
+      "title": "Security Engineer",
+      "status": "published",
+      "company_name": "Acme B.V.",
+      "description": "<p>Keep us safe.</p>",
+      "requirements": null,
+      "careers_url": "https://acme.recruitee.com/o/security-engineer",
+      "published_at": "2026-12-05 10:00:00 UTC",
+      "remote": true,
+      "hybrid": false,
+      "on_site": true,
+      "location": "Amsterdam, Noord-Holland, Netherlands",
+      "country_code": "NL",
+      "locations": [
+        { "id": 2, "name": "Amsterdam", "city": "Amsterdam", "state": "Noord-Holland", "country": "Netherlands", "country_code": "NL" },
+        { "id": 3, "name": "Sofia", "city": "Sofia", "state": null, "country": "Bulgaria", "country_code": "BG" }
+      ],
+      "salary": { "min": null, "max": null, "period": null, "currency": null }
+    },
+    { "id": 4103, "title": "Closed role", "status": "closed", "remote": true }
+  ]
+}

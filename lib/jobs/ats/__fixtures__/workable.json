@@ -1,0 +1,47 @@
+{
+  "name": "Acme Robotics",
+  "description": "<p>We build robots.</p>",
+  "jobs": [
+    {
+      "title": "Senior Application Security Engineer",
+      "shortcode": "A1B2C3D4E5",
+      "code": "SEC-7",
+      "employment_type": "Full-time",
+      "telecommuting": true,
+      "workplace_type": "hybrid",
+      "department": "Security",
+      "url": "https://apply.workable.com/j/A1B2C3D4E5",
+      "shortlink": "https://apply.workable.com/j/A1B2C3D4E5",
+      "application_url": "https://apply.workable.com/j/A1B2C3D4E5/apply",
+      "published_on": "2026-12-08",
+      "created_at": "2026-12-07",
+      "country": "United States",
+      "city": "Austin",
+      "state": "Texas",
+      "locations": [
+        { "country": "United States", "countryCode": "US", "city": "Austin", "region": "Texas", "hidden": false },
+        { "country": "Canada", "countryCode": "CA", "city": "Toronto", "region": "Ontario", "hidden": false }
+      ],
+      "description": "<p>Protect our fleet.</p><h3>Requirements</h3><ul><li>Threat modeling</li></ul>"
+    },
+    {
+      "title": "Backend Engineer - EMEA Remote",
+      "shortcode": "F6G7H8J9K0",
+      "code": "",
+      "employment_type": "Full-time",
+      "telecommuting": true,
+      "department": "Engineering",
+      "url": "https://apply.workable.com/j/F6G7H8J9K0",
+      "shortlink": "https://apply.workable.com/j/F6G7H8J9K0",
+      "application_url": "https://apply.workable.com/j/F6G7H8J9K0/apply",
+      "published_on": "2026-11-30",
+      "created_at": "2026-11-30",
+      "country": "France",
+      "city": "",
+      "state": "",
+      "locations": [{ "country": "France", "countryCode": "FR", "city": "", "region": null, "hidden": true }],
+      "description": "<p>Write Go.</p>"
+    },
+    { "title": "Draft without a shortcode", "telecommuting": false }
+  ]
+}

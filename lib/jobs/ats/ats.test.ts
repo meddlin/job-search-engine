@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
+import { HostAllowlist } from "../fetcher";
 import { ashby } from "./ashby";
 import { greenhouse } from "./greenhouse";
-import { atsHosts, detectBoardFromUrl, isValidSlug } from "./index";
+import { ATS_ADAPTERS, atsHosts, detectBoardFromUrl, isValidSlug } from "./index";
 import { lever } from "./lever";
 
 describe("detectBoardFromUrl", () => {
@@ -16,6 +17,18 @@ describe("detectBoardFromUrl", () => {
     ["https://api.lever.co/v0/postings/spotify?mode=json", { vendor: "lever", slug: "spotify" }],
     ["https://jobs.ashbyhq.com/ramp", { vendor: "ashby", slug: "ramp" }],
     ["https://jobs.ashbyhq.com/openai/1234-abcd", { vendor: "ashby", slug: "openai" }],
+    ["https://apply.workable.com/huggingface/", { vendor: "workable", slug: "huggingface" }],
+    ["https://apply.workable.com/acme/j/A1B2C3D4E5/", { vendor: "workable", slug: "acme" }],
+    ["https://www.workable.com/api/accounts/acme?details=true", { vendor: "workable", slug: "acme" }],
+    ["https://apply.workable.com/api/v1/widget/accounts/acme", { vendor: "workable", slug: "acme" }],
+    ["https://bunq.recruitee.com/o/branch-manager-france", { vendor: "recruitee", slug: "bunq" }],
+    ["https://Acme.Recruitee.com/", { vendor: "recruitee", slug: "acme" }],
+    ["https://jobs.gem.com/gem/am9icG9zdDox", { vendor: "gem", slug: "gem" }],
+    ["https://api.gem.com/job_board/v0/acme/job_posts/", { vendor: "gem", slug: "acme" }],
+    ["https://workwithus.pinpointhq.com/en/postings/6f2b0c8e", { vendor: "pinpoint", slug: "workwithus" }],
+    ["https://career.teamtailor.com/jobs/8845258-sales", { vendor: "teamtailor", slug: "career" }],
+    ["https://personio.jobs.personio.de/job/2919702", { vendor: "personio", slug: "personio" }],
+    ["https://acme.jobs.personio.com/", { vendor: "personio", slug: "acme" }],
   ])("%s", (url, expected) => {
     expect(detectBoardFromUrl(url)).toEqual(expected);
   });
@@ -25,6 +38,18 @@ describe("detectBoardFromUrl", () => {
     "https://acme.com/careers?gh_jid=42",
     "https://boards.greenhouse.io/",
     "https://jobs.lever.co/..%2Fetc",
+    "https://apply.workable.com/j/A1B2C3D4E5",
+    "https://www.workable.com/",
+    "https://recruitee.com/",
+    "https://www.recruitee.com/",
+    "https://a.b.recruitee.com/",
+    "https://recruitee.com.evil.test/api/offers/",
+    "https://evilrecruitee.com/",
+    "https://careers.bunq.com/o/branch-manager-france",
+    "https://app.teamtailor.com/",
+    "https://jobs.acme.com/jobs.rss",
+    "https://developers.pinpointhq.com/docs",
+    "https://jobs.personio.de/",
     "javascript:alert(1)",
     "not a url",
   ])("rejects %s", (url) => {
@@ -42,8 +67,41 @@ describe("isValidSlug", () => {
 });
 
 describe("atsHosts", () => {
-  it("lists only the documented API hosts", () => {
-    expect(atsHosts().sort()).toEqual(["api.ashbyhq.com", "api.lever.co", "boards-api.greenhouse.io"]);
+  it("lists only the documented API hosts and one-label tenant wildcards", () => {
+    expect(atsHosts().sort()).toEqual([
+      "*.jobs.personio.com",
+      "*.jobs.personio.de",
+      "*.pinpointhq.com",
+      "*.recruitee.com",
+      "*.teamtailor.com",
+      "api.ashbyhq.com",
+      "api.gem.com",
+      "api.lever.co",
+      "apply.workable.com",
+      "boards-api.greenhouse.io",
+      "www.workable.com",
+    ]);
+  });
+
+  it("are all valid allowlist entries", () => {
+    expect(() => new HostAllowlist(atsHosts())).not.toThrow();
+  });
+});
+
+describe("every adapter", () => {
+  const allowlist = new HostAllowlist(atsHosts());
+
+  it.each(Object.values(ATS_ADAPTERS))("$vendor lists from an allowed host and round-trips its board URL", (adapter) => {
+    expect(allowlist.match(new URL(adapter.listUrl("acme-co")).hostname)).not.toBeNull();
+    expect(detectBoardFromUrl(adapter.boardUrl("acme-co"))).toEqual({ vendor: adapter.vendor, slug: "acme-co" });
+  });
+
+  it("marks only vendors with a verified 404 at a fixed host as safe to probe", () => {
+    const probeable = Object.values(ATS_ADAPTERS)
+      .filter((adapter) => adapter.unknownSlugReturns404)
+      .map((adapter) => adapter.vendor);
+    expect(probeable).toEqual(["greenhouse", "lever", "ashby", "workable", "gem"]);
+    for (const vendor of probeable) expect(ATS_ADAPTERS[vendor].hosts.some((host) => host.startsWith("*."))).toBe(false);
   });
 });
 

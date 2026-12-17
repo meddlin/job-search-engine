@@ -184,6 +184,11 @@ Legend: ✔ = present in the response; ✘ = absent; "detail" = only on the per-
   - The endpoint is documented as public.
   - `apply.workable.com/robots.txt`: `Disallow:` (nothing) with `Content-Signal: search=yes, ai-input=yes, ai-train=no` ([robots](https://apply.workable.com/robots.txt)).
   - `www.workable.com/robots.txt` disallows only `/j/`, `/admin` and similar ([robots](https://www.workable.com/robots.txt)).
+- **Adapter live check (2026-12-17, `huggingface`, via `checkBoard`):**
+  - The documented URL still answers 302 to `apply.workable.com`. Both hosts' robots.txt files (200) permit the API paths. Total: 4 requests, two robots.txt files plus the 302 and the 200.
+  - `locations[]` items carry `country`, `countryCode`, `city`, `region` and `hidden`. A `hidden: true` location still has its country code, and the flat `country` is set, so only the detail is hidden.
+  - `url` is the job page (`/j/{shortcode}`) and `application_url` is the form (`/j/{shortcode}/apply`). This matches the docs' example, not their field table, which has the two swapped.
+  - `workplace_type` was again absent; `telecommuting` was `true` on all 7 jobs. Still no ETag.
 
 #### Recruitee — Careers Site API
 - **Docs:** <https://docs.recruitee.com/reference/offers>.
@@ -191,6 +196,10 @@ Legend: ✔ = present in the response; ✘ = absent; "detail" = only on the per-
 - **Fields:** `id`, `guid`, `slug`, `title`, `description`, `requirements`, `status`, `careers_url`, `careers_apply_url`, `created_at`, `published_at`, `updated_at`, `close_at`, `remote`, `hybrid`, `on_site`, `department`, `tags`, `salary{min,max,period,currency}`, `locations[]` ([docs](https://docs.recruitee.com/reference/offers)). Live responses also have flat `location`, `city`, `country_code` ([probe](https://bunq.recruitee.com/api/offers/)).
 - **Caching:** `cache-control: max-age=0, private, must-revalidate`, no ETag ([probe](https://bunq.recruitee.com/api/offers/)).
 - **ToS: allowed.** The endpoint is documented and unauthenticated. The tenant robots.txt is `Allow: /` ([robots](https://bunq.recruitee.com/robots.txt)).
+- **Adapter live check (2026-12-17, `bunq`, via `checkBoard`):**
+  - `bunq.recruitee.com/robots.txt` now answers **302**, presumably to the employer's custom domain. The earlier `Allow: /` reading likely came from following that redirect. The fetcher follows no redirect off its allowlist and treats a 3xx robots.txt as "unavailable" (no rules), so the documented API was read.
+  - Fields match the docs. `remote`, `hybrid` and `on_site` are booleans (one was true per offer here); every `status` was `published`. `salary` is present with all-null members when unset. `locations[]` items carry `city`, `state`, `country`, `country_code` and `name`. `careers_url` points at the custom domain (`careers.bunq.com`).
+  - Still no ETag (`max-age=0, private, must-revalidate`). Unknown-slug behavior is unverified (the slug is a subdomain), so the adapter is not marked probe-safe.
 
 #### BambooHR
 - **Documented API:** `GET https://{companyDomain}.bamboohr.com/api/v1/applicant_tracking/jobs` requires Basic or OAuth credentials whose owner "must have access to ATS settings" ([docs](https://documentation.bamboohr.com/reference/get-job-summaries)).
@@ -207,6 +216,10 @@ Legend: ✔ = present in the response; ✘ = absent; "detail" = only on the per-
 - **Missing fields:** no remote flag and no salary field (by the documented schema).
 - **Caching:** `ETag` (304 on revalidation) and `cache-control: public, s-maxage=3600` ([probe](https://personio.jobs.personio.de/xml)). Polling more than hourly gains nothing.
 - **ToS: allowed.** The feed is documented, and the tenant robots.txt is `Allow: /` ([robots](https://personio.jobs.personio.de/robots.txt)).
+- **Adapter live check (2026-12-17, `personio`, via `checkBoard`):**
+  - 70 positions; every `jobDescriptions` was still empty. `createdAt` is now `2026-12-03T10:48:46+00:00`, with a colon, unlike the docs' `+0200` example; the adapter accepts both.
+  - Each position has `applyUrl` = `https://{account}.jobs.personio.de/job/{id}`, plus `occupation` and `occupationCategory`. `schedule` included `full-or-part-time`, which is outside the documented enum.
+  - ETag and `s-maxage=3600` unchanged.
 
 #### Teamtailor
 - **API:** requires an API key that the customer creates under Settings → Integrations → API keys. Key scopes are Public, Internal and Admin. Regional hosts are `api.teamtailor.com`, `api.na.teamtailor.com` and `api.au.teamtailor.com` ([support](https://support.teamtailor.com/en/articles/5963369-use-our-teamtailor-api)). It is **off-limits without the employer's key**.
@@ -218,6 +231,10 @@ Legend: ✔ = present in the response; ✘ = absent; "detail" = only on the per-
 - **JSON Feed:** `/jobs.json` also exists and embeds a schema.org `JobPosting` per item. It is undocumented, so its stability is unverified ([probe](https://career.teamtailor.com/jobs.json)).
 - **Caching:** `ETag` → 304, though `cache-control: private, no-store` ([probe](https://career.teamtailor.com/jobs.rss)).
 - **ToS: allowed (RSS).** `career.teamtailor.com/robots.txt` disallows `/app/`, `/messages/` and `/jobs/internal/` but not `/jobs`. It sets `Content-Signal: search=yes, ai-train=no, ai-input=yes` ([robots](https://career.teamtailor.com/robots.txt)).
+- **Adapter live check (2026-12-17, `career`, via `checkBoard`):**
+  - `remoteStatus` values seen: `hybrid`, `onsite` and `none`. Since `onsite` is its own value, the adapter reads `none` as "not set" and falls back to text detection.
+  - Each `tt:location` has `tt:name`, `tt:address`, `tt:zip`, `tt:city` and `tt:country`. The channel `<title>` is the career site's name ("Teamtailor").
+  - Only `{company}.teamtailor.com` hosts are supported: a custom careers domain can't be allowlisted. A feed with 100 items (a full default page) is treated as incomplete, so no posting is closed because it fell onto a second page.
 
 #### JazzHR
 - **Documented API:** the [JazzHR API](https://www.resumatorapi.com/v1/) takes a key from the customer's Integrations settings and returns at most 100 results per page ([docs](https://www.resumatorapi.com/v1/)). It is **off-limits without the employer's key**.
@@ -249,6 +266,7 @@ Legend: ✔ = present in the response; ✘ = absent; "detail" = only on the per-
 - **Rate limit:** 20 requests per second per API key, burst 500 ([OpenAPI](https://api.gem.com/job_board/v0/openapi.json)).
 - **Unknown board:** 404 ([probe](https://api.gem.com/job_board/v0/this-board-does-not-exist-xyz/job_posts/)).
 - **ToS: allowed.** The vendor explicitly says it is public. `api.gem.com/robots.txt` returns 403, i.e. there is no robots file ([robots](https://api.gem.com/robots.txt)).
+- **Adapter live check (2026-12-17, `gem`, via `checkBoard`):** one job, matching the OpenAPI schema (`location.name`, `offices[].location.name`, `location_type: hybrid`). There was **no `pay_ranges`** this time, so its shape is still unverified. The adapter keeps it raw and maps no salary from it.
 
 #### Pinpoint
 - **Docs:** <https://developers.pinpointhq.com/docs/jobs-json-endpoint> documents `https://{subdomain}.pinpointhq.com/postings.json`.
@@ -259,6 +277,10 @@ Legend: ✔ = present in the response; ✘ = absent; "detail" = only on the per-
 - **Live fields:** `id`, `title`, `description`, `key_responsibilities`, `skills_knowledge_expertise`, `benefits`, `compensation_minimum/maximum/currency/frequency/visible`, `employment_type`, `workplace_type`, `location`, `job`, `url`, `deadline_at`. `ETag` → 304 ([probe](https://workwithus.pinpointhq.com/postings.json)).
 - **Missing field:** no posted date, so record `first_seen_at` yourself.
 - **ToS: allowed.** The tenant robots.txt only disallows `/mydata`, `/admin`, `/companies` ([robots](https://workwithus.pinpointhq.com/robots.txt)).
+- **Adapter live check (2026-12-17, `workwithus`, via `checkBoard`):**
+  - `location` is `{id, name, city, province, postal_code, street_address}`, with no country. `name` is the employer's label (here "Remote", with city London).
+  - Department sits under `job.department`, as in the docs' example rather than their field table.
+  - With `compensation_visible: false`, every compensation field was null, as documented. `workplace_type` was `remote` (`workplace_type_text` "Fully remote"). ETag present.
 
 #### iCIMS
 - **Partner feed:** the documented route for third parties is the "Standard XML Feed for Job Boards".
@@ -396,6 +418,8 @@ Follow redirects from the company's careers page, then match URL and DOM pattern
 **Validation:** after extracting a slug, call the vendor list endpoint.
 - Greenhouse, Lever, Ashby, Workable and Gem return **404** for unknown slugs ([GH](https://boards-api.greenhouse.io/v1/boards/this-board-does-not-exist-xyz/jobs), [Lever](https://api.lever.co/v0/postings/this-board-does-not-exist-xyz), [Ashby](https://api.ashbyhq.com/posting-api/job-board/this-board-does-not-exist-xyz), [Workable](https://apply.workable.com/api/v1/widget/accounts/this-board-does-not-exist-xyz), [Gem](https://api.gem.com/job_board/v0/this-board-does-not-exist-xyz/job_posts/)).
 - SmartRecruiters returns 200 with an empty list ([probe](https://api.smartrecruiters.com/v1/companies/this-board-does-not-exist-xyz/postings)).
+- Recruitee, Pinpoint, Teamtailor and Personio put the slug in the hostname (`{slug}.recruitee.com`). A guessed slug means a new host (a DNS lookup and a robots.txt fetch), and the answer for an unknown tenant was never checked. Their adapters set `unknownSlugReturns404: false` so the alert resolver doesn't probe them; Greenhouse, Lever, Ashby, Workable and Gem set it to `true`.
+- A Workable job link `apply.workable.com/j/{shortcode}` names no account, so it can't be resolved from the URL. Recruitee and Teamtailor custom domains can't be resolved either, and the fetcher only allows one label under each vendor's domain.
 - Store `(ats, slug, status, last_validated_at)`, and re-validate weekly, because boards go stale (see the LastRound caveat below).
 
 ### 2.2 Public datasets / open-source slug lists (freshness judged 2026-12-17)
@@ -616,3 +640,5 @@ create table posting (
 ## Appendix B — Live probe log
 
 All probes were made 2026-12-17 from a single client, one request each (two for ETag revalidation tests). They are listed inline above, next to each claim.
+
+**Adapter build live check (2026-12-17).** One `checkBoard` per new adapter through `PoliteFetcher`, each with its own robots.txt check: Workable `huggingface` (7 jobs; 4 requests because of the documented 302), Recruitee `bunq` (20; 2 requests), Gem `gem` (1; 2), Pinpoint `workwithus` (1; 2), Teamtailor `career` (12; 2), Personio `personio` (70; 2). Findings are in each vendor's "Adapter live check" bullet in §1.2.

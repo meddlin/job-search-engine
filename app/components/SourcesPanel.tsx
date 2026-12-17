@@ -240,9 +240,10 @@ function CompaniesCard() {
       <CardHeader>
         <CardTitle>Companies you watch</CardTitle>
         <CardDescription>
-          Paste a Greenhouse, Lever or Ashby job-board link (for example <code>job-boards.greenhouse.io/acme</code>,{" "}
-          <code>jobs.lever.co/acme</code> or <code>jobs.ashbyhq.com/acme</code>). The board is checked once before it is
-          saved, then polled about every 6 hours.
+          Paste a job-board link from Greenhouse, Lever, Ashby, Workable, Recruitee, Gem, Pinpoint, Teamtailor or
+          Personio (for example <code>jobs.lever.co/acme</code>, <code>apply.workable.com/acme</code> or{" "}
+          <code>acme.recruitee.com</code>). Recruitee and Teamtailor boards must be on the vendor&apos;s own address,
+          not the company&apos;s domain. The board is checked once before it is saved, then polled about every 6 hours.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">

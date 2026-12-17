@@ -59,6 +59,7 @@ export const lever: AtsAdapter = {
   label: "Lever",
   hosts: ["api.lever.co"],
   basisUrl: "https://github.com/lever/postings-api",
+  unknownSlugReturns404: true,
   boardUrl: (slug) => `https://jobs.lever.co/${encodeURIComponent(slug)}`,
   listUrl: (slug) => `https://api.lever.co/v0/postings/${encodeURIComponent(slug)}?mode=json`,
 

@@ -60,6 +60,7 @@ export const ashby: AtsAdapter = {
   label: "Ashby",
   hosts: ["api.ashbyhq.com"],
   basisUrl: "https://developers.ashbyhq.com/docs/public-job-posting-api",
+  unknownSlugReturns404: true,
   boardUrl: (slug) => `https://jobs.ashbyhq.com/${encodeURIComponent(slug)}`,
   listUrl: (slug) =>
     `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(slug)}?includeCompensation=true`,
