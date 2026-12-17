@@ -268,3 +268,185 @@ model IngestedEmail {
   @@index([receivedAt])
   @@map("ingested_emails")
 }
+
+// ---------------------------------------------------------------------------
+// Resume library and experience bank (docs/research/automated-job-search.md §5)
+// ---------------------------------------------------------------------------
+
+enum ResumeDocumentStatus {
+  /// Text extracted; waiting for the local model to structure it.
+  extracted
+  /// The local model is structuring it now.
+  structuring
+  /// Structured into a draft; waiting for your review.
+  review
+  /// You approved the draft; its content is in the experience bank.
+  imported
+  /// Extraction or structuring failed; see error_message.
+  failed
+}
+
+enum BulletStatus {
+  draft
+  approved
+  retired
+}
+
+enum ResumeTrack {
+  swe
+  appsec
+}
+
+/// One old resume you uploaded. The bytes are kept so imports can be re-run.
+model ResumeDocument {
+  id            Int                  @id @default(autoincrement())
+  filename      String               @db.VarChar(255)
+  mimeType      String               @map("mime_type") @db.VarChar(100)
+  sizeBytes     Int                  @map("size_bytes")
+  bytes         Bytes
+  sha256        String               @unique @db.VarChar(64)
+  extractedText String?              @map("extracted_text") @db.Text
+  pageCount     Int?                 @map("page_count")
+  extractor     String?              @db.VarChar(50)
+  llmModel      String?              @map("llm_model") @db.VarChar(100)
+  promptVersion String?              @map("prompt_version") @db.VarChar(50)
+  /// The structured draft and its deterministic checks, shown on the review screen.
+  draft         Json?
+  status        ResumeDocumentStatus @default(extracted)
+  errorMessage  String?              @map("error_message") @db.Text
+  importedAt    DateTime?            @map("imported_at") @db.Timestamp(6)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamp(6)
+  bulletSources BulletSource[]
+
+  @@map("resume_documents")
+}
+
+/// Your contact details: facts rendered into every resume, never generated.
+model CandidateProfile {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(255)
+  email     String?  @db.VarChar(255)
+  phone     String?  @db.VarChar(50)
+  location  String?  @db.VarChar(255)
+  links     String[] @default([])
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@map("candidate_profiles")
+}
+
+model Employer {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(255)
+  /// Lowercased name without punctuation or suffixes such as "Inc", used to match imports.
+  normName  String   @unique @map("norm_name") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
+  roles     Role[]
+
+  @@map("employers")
+}
+
+/// A position you held. Dates are "YYYY" or "YYYY-MM"; a null end date means current.
+model Role {
+  id         Int      @id @default(autoincrement())
+  employerId Int      @map("employer_id")
+  employer   Employer @relation(fields: [employerId], references: [id], onDelete: Cascade)
+  title      String   @db.VarChar(255)
+  location   String?  @db.VarChar(255)
+  startDate  String   @map("start_date") @db.VarChar(7)
+  endDate    String?  @map("end_date") @db.VarChar(7)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
+  bullets    Bullet[]
+
+  @@index([employerId])
+  @@map("roles")
+}
+
+/// One accomplishment, with a stable ID. Only approved bullets may be used for tailoring.
+model Bullet {
+  id         Int            @id @default(autoincrement())
+  roleId     Int            @map("role_id")
+  role       Role           @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  text       String         @db.Text
+  status     BulletStatus   @default(draft)
+  tracks     ResumeTrack[]  @default([])
+  /// Your own note on where a number came from.
+  metricNote String?        @map("metric_note") @db.Text
+  position   Int            @default(0)
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamp(6)
+  sources    BulletSource[]
+  skills     BulletSkill[]
+
+  @@index([roleId])
+  @@index([status])
+  @@map("bullets")
+}
+
+/// "This bullet appeared in resume X as this exact text." Merges move these, never delete them.
+model BulletSource {
+  id           Int            @id @default(autoincrement())
+  bulletId     Int            @map("bullet_id")
+  bullet       Bullet         @relation(fields: [bulletId], references: [id], onDelete: Cascade)
+  documentId   Int            @map("document_id")
+  document     ResumeDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  originalText String         @map("original_text") @db.Text
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([bulletId])
+  @@index([documentId])
+  @@map("bullet_sources")
+}
+
+/// A canonical skill. Aliases ("k8s") resolve to the name ("Kubernetes").
+model Skill {
+  id        Int           @id @default(autoincrement())
+  name      String        @unique @db.VarChar(100)
+  aliases   String[]      @default([])
+  category  String?       @db.VarChar(50)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamp(6)
+  bullets   BulletSkill[]
+
+  @@map("skills")
+}
+
+model BulletSkill {
+  bulletId  Int      @map("bullet_id")
+  bullet    Bullet   @relation(fields: [bulletId], references: [id], onDelete: Cascade)
+  skillId   Int      @map("skill_id")
+  skill     Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  /// alias (deterministic match), ollama (suggestion you approved) or manual.
+  origin    String   @default("alias") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@id([bulletId, skillId])
+  @@index([skillId])
+  @@map("bullet_skills")
+}
+
+model Education {
+  id          Int      @id @default(autoincrement())
+  institution String   @db.VarChar(255)
+  studyType   String?  @map("study_type") @db.VarChar(255)
+  area        String?  @db.VarChar(255)
+  startDate   String?  @map("start_date") @db.VarChar(7)
+  endDate     String?  @map("end_date") @db.VarChar(7)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@map("education")
+}
+
+model Certification {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(255)
+  issuer    String?  @db.VarChar(255)
+  date      String?  @db.VarChar(7)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@map("certifications")
+}

@@ -27,7 +27,8 @@ function hasCurrentPrismaDelegates(client: PrismaClient | undefined) {
       "companyOsintScan" in client &&
       "companyOsintFinding" in client &&
       "jobPosting" in client &&
-      "sourceRun" in client,
+      "sourceRun" in client &&
+      "resumeDocument" in client,
   );
 }
 

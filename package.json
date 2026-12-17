@@ -41,6 +41,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.25.0",
+    "mammoth": "^1.13.1",
     "next": "16.2.6",
     "pg": "^8.22.0",
     "postgres": "^3.4.8",
@@ -49,7 +50,8 @@
     "recharts": "^3.9.2",
     "robots-parser": "^3.1.2",
     "sanitize-html": "^2.19.0",
-    "tailwind-merge": "^3.6.0"
+    "tailwind-merge": "^3.6.0",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
