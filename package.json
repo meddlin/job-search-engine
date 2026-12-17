@@ -11,6 +11,7 @@
     "dev:services:reset": "docker compose down -v",
     "build": "next build",
     "start": "next start",
+    "postinstall": "prisma generate",
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",

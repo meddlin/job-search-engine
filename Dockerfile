@@ -2,7 +2,8 @@ FROM node:26-alpine
 
 WORKDIR /app
 
-COPY package*.json ./
+COPY package*.json prisma.config.ts ./
+COPY prisma ./prisma
 
 RUN npm install
 
