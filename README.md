@@ -224,6 +224,46 @@ script asks your local Ollama server (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`, default
 keeps only answers whose title and link appear in the email. Set `OLLAMA_ENABLED=0` to turn it off.
 No hosted LLM API is used.
 
+### Resume Library
+
+The **Resume** page (`/resume`) stores your old resumes and turns them into an **experience bank**:
+every bullet you have written becomes its own row with a stable ID, a status, and a link back to
+the resume (or resumes) it came from. Later milestones score jobs against the bank and tailor a
+truthful resume per job; only bullets you approve will be eligible.
+
+1. **Upload** a PDF or Word (`.docx`) file, up to 5 MB. The type is read from the file's bytes, not
+   its name. The original is stored in Postgres (`resume_documents`) and can be downloaded again.
+   Legacy `.doc`, encrypted, scanned (no text layer) and over-10-page PDFs are refused.
+2. **Extract.** Text is pulled with `unpdf` (PDF) or `mammoth` (DOCX) in a child process with a
+   256 MB memory cap, a 20-second timeout and no environment secrets. Word headers and footers aren't
+   read, so contact details placed there must be typed in.
+3. **Structure.** Your local Ollama model (`OLLAMA_MODEL`, default `qwen3:8b`) turns the text into a
+   JSON-Resume-shaped draft, copying bullets and dates exactly as written. It takes a minute or two;
+   nothing leaves your machine.
+4. **Check.** Deterministic code compares the draft with the text. A bullet must be a verbatim or
+   near-verbatim (`pg_trgm` similarity ≥ 0.75) run of the resume's words; near matches are replaced
+   by the resume's own wording, numbers the model changed are flagged, and invented bullets start
+   unticked and can't be imported. Emails, phone numbers and links not in the text are dropped.
+   Dates keep the precision they had (`2019` stays `2019`; `Summer 2019` becomes `2019`).
+5. **Review and approve.** Nothing enters the bank until you approve the import on the review
+   screen, where every flagged field is marked. Bullets enter as drafts; a bullet identical to one
+   already in the same role just gains another source.
+
+In the bank you can approve or retire each bullet, tag it **SWE** and/or **AppSec**, and add a
+metric note (where a number came from). The **Duplicates** tab groups bullets of the same role that
+read alike across old resumes (Postgres `pg_trgm` similarity); merging keeps one bullet and every
+source it had. Skills are tagged from a seeded alias table (`k8s` → Kubernetes, `pentest` →
+Penetration testing; short or everyday words such as `Go` match only with that capitalization), and
+the local model can suggest more, each tied to words in the bullet, which you add one by one.
+
+The tables come from `npx prisma db push`, or from
+`prisma/migrations/20261217213000_add_resume_library/migration.sql`, which also enables the
+`pg_trgm` extension that the Duplicates tab needs. With `db push`, enable it once yourself:
+
+```bash
+docker exec job-search-postgres psql -U jobsearch -d jobsearch -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
+```
+
 ### Security Scanning
 
 Run OpenGrep SAST locally:
