@@ -1,0 +1,70 @@
+# GitLab CI for job-search-engine, converted from the GitHub Actions workflows in
+# .github/workflows/ (unit-tests.yml and opengrep.yml).
+#
+# Jobs run on the Linux Docker instance runner (tags: linux, docker) in a node:26 image,
+# matching the GitHub jobs' ubuntu-latest + Node 26.
+
+workflow:
+  rules:
+    # Merge requests into main (the GitHub workflows' `pull_request: branches: [main]`)
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+    # A branch with an open MR already gets the MR pipeline; skip the duplicate
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    # Pushes to main (after a merge), so main always shows its own status
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+stages: [test]
+
+default:
+  image: node:26
+  tags: [linux, docker]
+  # A newer push to the same MR cancels the running jobs.
+  interruptible: true
+
+variables:
+  npm_config_audit: "false"
+  npm_config_fund: "false"
+
+# GitHub: unit-tests.yml
+unit-tests:
+  stage: test
+  cache:
+    key:
+      files: [package-lock.json]
+    paths: [.npm/]
+  script:
+    - node --version && npm --version
+    # `npm ci` also runs `prisma generate` (postinstall).
+    - npm ci --cache .npm --prefer-offline
+    - npm run test:ci -- --reporter=default --reporter=junit --outputFile.junit=junit.xml
+  artifacts:
+    when: always
+    reports:
+      junit: junit.xml
+    expire_in: 30 days
+
+# GitHub: opengrep.yml. Fails on any finding. When OPENGREP_NOTE_TOKEN is set (a project
+# access token with the `api` scope, stored as a masked CI/CD variable), the findings are
+# also posted as a single, updated-in-place note on the merge request; without it they
+# are printed to the job log only.
+opengrep:
+  stage: test
+  # No npm install needed; the summary script uses Node's built-ins only.
+  script:
+    - curl -fsSL --output opengrep-install.sh https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh
+    - bash opengrep-install.sh -v v1.25.0
+    - export PATH="$HOME/.opengrep/cli/latest:$PATH"
+    - |
+      status=0
+      opengrep scan --config auto --error --sarif-output=opengrep.sarif --json-output=opengrep.json . || status=$?
+      if [ "$status" -ne 0 ] && [ -f opengrep.json ]; then
+        # Informational only, like the GitHub comment step: never fails the job itself.
+        node ci/opengrep-mr-note.mjs || echo "Could not post the OpenGrep summary note."
+      fi
+      exit "$status"
+  artifacts:
+    when: always
+    expose_as: OpenGrep results
+    paths: [opengrep.sarif, opengrep.json]
+    expire_in: 30 days
