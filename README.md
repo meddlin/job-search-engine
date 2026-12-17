@@ -22,6 +22,10 @@ This starts:
 - **pgAdmin** on port `5050`
 - **Next.js** on port `3000`
 
+All three are bound to `127.0.0.1` only, because the database holds personal job-search data. To
+change the default credentials, copy `.env.example` to `.env` and edit it before the first start
+(an existing database volume keeps the password it was created with).
+
 ### 2. Access the Application
 
 | Service | URL | Credentials |
@@ -163,6 +167,59 @@ Optional API key and proxy files can be placed at:
 
 The default source list avoids API-key-only providers. Scans are manual only; no scheduled or
 automated scan runner is configured.
+
+### Automated Job Search
+
+The **Review** page (`/review`) collects new postings for the roles you're tracking, and the
+**Sources** page (`/sources`) manages where they come from and how they're filtered. Nothing is ever
+applied to automatically; shortlisting a posting adds a card to the Kanban board. Background and
+design: [docs/research/automated-job-search.md](docs/research/automated-job-search.md).
+
+Postings come only from sources whose terms allow automated access:
+
+- **Employer job boards.** The public Greenhouse, Lever and Ashby job-board APIs for the companies
+  you add on the Sources page (paste a board link such as `jobs.lever.co/acme`). Requests go through
+  `lib/jobs/fetcher.ts`, which allows only those API hosts, honors robots.txt and `Crawl-delay`,
+  sends an honest User-Agent, paces requests, uses ETags, and stops on 401/403/429 rather than
+  retrying around them.
+- **Your job-alert emails.** LinkedIn, Indeed, Dice, Built In and other boards are reached only
+  through the alert emails they send you, read from Gmail with a read-only token by a local script.
+  The boards themselves are never contacted. Setup: [docs/gmail-setup.md](docs/gmail-setup.md).
+
+Apply the schema, then try it:
+
+```bash
+npx prisma db push
+```
+
+```bash
+npm run jobs:ingest
+```
+
+```bash
+npm run jobs:ingest -- --source gmail --dry-run
+```
+
+`jobs:ingest` options: `--source all|ats|gmail`, `--dry-run` (Gmail only: parse and print, write
+nothing), `--lookback-days N`, `--company <id>`, and `--refilter` (re-apply the search profiles to
+stored postings).
+
+Run it on a schedule with the worker. It checks every minute and runs the employer boards every 6
+hours and Gmail every hour (`JOB_ATS_INTERVAL_MINUTES`, `JOB_GMAIL_INTERVAL_MINUTES`). State is kept
+in the `source_runs` table, so a restart or a laptop waking from sleep catches up.
+
+```bash
+npm run jobs:worker
+```
+
+```bash
+docker compose --profile worker up -d worker
+```
+
+**Local LLM only.** The deterministic parsers handle known alert layouts. When one can't, the Gmail
+script asks your local Ollama server (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`, default `qwen3:8b`) and
+keeps only answers whose title and link appear in the email. Set `OLLAMA_ENABLED=0` to turn it off.
+No hosted LLM API is used.
 
 ### Security Scanning
 

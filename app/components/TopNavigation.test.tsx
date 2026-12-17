@@ -30,11 +30,17 @@ describe("TopNavigation", () => {
       within(navigation).getByRole("link", { name: /Dashboard/i }),
     ).toHaveAttribute("href", "/");
     expect(
+      within(navigation).getByRole("link", { name: /Review/i }),
+    ).toHaveAttribute("href", "/review");
+    expect(
       within(navigation).getByRole("link", { name: /Jobs/i }),
     ).toHaveAttribute("href", "/kanban");
     expect(
       within(navigation).getByRole("link", { name: /People/i }),
     ).toHaveAttribute("href", "/people");
+    expect(
+      within(navigation).getByRole("link", { name: /Sources/i }),
+    ).toHaveAttribute("href", "/sources");
     expect(
       within(navigation).getByRole("link", { name: /Data/i }),
     ).toHaveAttribute("href", "/data");
