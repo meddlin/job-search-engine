@@ -93,7 +93,8 @@ describe("startScanHeartbeat", () => {
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect(errorSpy).toHaveBeenCalledWith(
-      "Failed to update heartbeat for OSINT scan 8:",
+      "Failed to update heartbeat for OSINT scan %s:",
+      8,
       heartbeatError,
     );
     stop();
