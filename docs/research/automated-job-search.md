@@ -1,8 +1,16 @@
 # Automated job search: research findings and recommended design
 
 - **Date:** 2026-12-17
-- **Status:** research only; nothing is built yet
+- **Status:** being built in milestones; see the table below and the update section
 - **Target roles:** Senior Software Engineer and Application Security Engineer, US, remote or hybrid
+
+| Milestone | Scope | Status |
+|---|---|---|
+| M1 | Resolve job-alert postings to employer ATS boards | Separate branch |
+| M2 | Resume library and experience bank (§5.1–5.2) | **Built:** `/resume` page, `lib/resume/` |
+| M3 | Fit scoring of postings against the bank | Planned |
+| M4 | Tailored, verified resume per job (§5.3–5.4) | Planned |
+| M5 | More ATS adapters | Separate branch |
 
 **Ground rules set for this work:**
 1. Never auto-apply. The tool finds, ranks and prepares; you decide and submit.
@@ -34,6 +42,7 @@ Built so far, covering Phases 0–1 of §8 plus the Gmail part of Phase 2:
 - **Sources:** the `Source`/`Company`/`JobPosting`/`JobSighting`/`SearchProfile`/`IngestedEmail` schema; the policy-enforcing fetcher; Greenhouse, Lever and Ashby adapters.
 - **Gmail:** alert ingestion with a DMARC gate and LinkedIn/Indeed/generic parsers.
 - **Review:** the `/review` inbox with keyboard triage, and the `/sources` page.
+- **Resume library (M2):** upload PDF/DOCX → isolated text extraction → local-model structuring → deterministic verbatim and date checks → review screen → experience bank with approve/retire, SWE/AppSec tracks, metric notes, `pg_trgm` duplicate merging and alias-table skill tags. See the README's "Resume Library" section.
 
 ### Where Ollama fits
 
@@ -42,7 +51,7 @@ Built so far, covering Phases 0–1 of §8 plus the Gmail part of Phase 2:
 | Alert emails the parsers can't read | **Built** | Extract title, company, location and link | Link must be one of the email's own links; title must appear in the email |
 | HN "Who is hiring" comments | 2 | Split free-text posts into fields | Values must be substrings of the comment |
 | Fit screening of filtered postings | 3 | Structured fit score, "why it fits" and "gaps" against your experience bank | Requirements must be exact JD substrings; the score is advisory only |
-| Importing old resumes | 3 | Structure extracted text into roles and bullets; your PII never leaves the machine | Bullets must be near-verbatim substrings of the source text |
+| Importing old resumes | **Built** | Structure extracted text into roles and bullets; your PII never leaves the machine | Bullets must be near-verbatim substrings of the source text (pg_trgm ≥ 0.75); facts not in the text are flagged or blanked; nothing is saved until you approve |
 | Semantic dedup and bullet retrieval | 3–4 | `nomic-embed-text` embeddings (pgvector optional) | Used for ranking only |
 | JD requirement extraction | 4 | Split into required, preferred and responsibilities | Exact-substring span check (§5.3) |
 | Tailored resume rewording | 4 | Rephrase selected bullets | The full §5.3 verifier; or do the final pass interactively in Claude Code on your subscription |

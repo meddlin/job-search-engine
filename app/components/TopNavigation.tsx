@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   BriefcaseBusiness,
   Building2,
+  FileText,
   Inbox,
   LayoutDashboard,
   Radar,
@@ -30,6 +31,11 @@ const navigationItems = [
     href: "/kanban",
     label: "Jobs",
     icon: BriefcaseBusiness,
+  },
+  {
+    href: "/resume",
+    label: "Resume",
+    icon: FileText,
   },
   {
     href: "/people",
