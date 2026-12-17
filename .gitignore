@@ -33,6 +33,10 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# local secrets (Gmail OAuth client + refresh token, debug email dumps)
+/.secrets
 
 # vercel
 .vercel

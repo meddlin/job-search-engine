@@ -1,0 +1,43 @@
+{
+  "data": [
+    {
+      "id": "7001",
+      "title": "Senior DevSecOps Engineer",
+      "url": "https://acme.pinpointhq.com/en/postings/6f2b0c8e-0000-4000-8000-000000000001",
+      "path": "/en/postings/6f2b0c8e-0000-4000-8000-000000000001",
+      "description": "<div>Ship secure pipelines.</div>",
+      "key_responsibilities_header": "What you'll do",
+      "key_responsibilities": "<ul><li>Harden CI</li></ul>",
+      "skills_knowledge_expertise_header": null,
+      "skills_knowledge_expertise": "<ul><li>Terraform</li></ul>",
+      "benefits_header": "Perks & <benefits>",
+      "benefits": "<ul><li>Pension</li></ul>",
+      "compensation": "$140,000 - $175,000 per year",
+      "compensation_visible": true,
+      "compensation_minimum": 140000,
+      "compensation_maximum": 175000,
+      "compensation_currency": "usd",
+      "compensation_frequency": "year",
+      "employment_type": "full_time",
+      "workplace_type": "hybrid",
+      "workplace_type_text": "Hybrid",
+      "deadline_at": "2027-01-31T23:59:00.000Z",
+      "location": { "id": "11", "name": "Boston HQ", "city": "Boston", "province": "Massachusetts", "postal_code": null },
+      "job": { "id": "6001", "requisition_id": "ACME-42", "department": { "id": "5", "name": "Platform" }, "division": null }
+    },
+    {
+      "id": "7002",
+      "title": "Support Engineer",
+      "url": "https://acme.pinpointhq.com/en/postings/6f2b0c8e-0000-4000-8000-000000000002",
+      "description": "<div>Help customers.</div>",
+      "compensation_visible": false,
+      "compensation_minimum": 50000,
+      "compensation_maximum": 60000,
+      "compensation_currency": "GBP",
+      "compensation_frequency": "year",
+      "workplace_type": "onsite",
+      "location": { "id": "12", "name": "London", "city": "London", "province": "London" },
+      "job": { "id": "6002", "department": { "id": "6", "name": "Support" } }
+    }
+  ]
+}

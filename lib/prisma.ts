@@ -25,7 +25,9 @@ function hasCurrentPrismaDelegates(client: PrismaClient | undefined) {
   return Boolean(
     client &&
       "companyOsintScan" in client &&
-      "companyOsintFinding" in client,
+      "companyOsintFinding" in client &&
+      "jobPosting" in client &&
+      "sourceRun" in client,
   );
 }
 

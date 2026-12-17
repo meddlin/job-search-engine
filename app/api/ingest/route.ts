@@ -1,0 +1,50 @@
+import { after, NextResponse } from "next/server";
+
+import { getSourceStatuses, isSourceKey, runSource } from "@/lib/jobs/sources";
+
+export const runtime = "nodejs";
+
+export async function GET() {
+  try {
+    return NextResponse.json({ sources: await getSourceStatuses() });
+  } catch (error) {
+    console.error("Error reading ingestion status:", error);
+    return NextResponse.json({ error: "Failed to read ingestion status" }, { status: 500 });
+  }
+}
+
+/** Starts a source now ("Run now"). The run continues after the response is sent. */
+export async function POST(request: Request) {
+  try {
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: "Body must be JSON" }, { status: 400 });
+    }
+    const source = body.source;
+    if (!isSourceKey(source)) {
+      return NextResponse.json({ error: "source must be ats_boards or gmail_alerts" }, { status: 400 });
+    }
+
+    const status = (await getSourceStatuses()).find((entry) => entry.key === source);
+    if (!status?.configured) {
+      return NextResponse.json({ error: status?.configurationHint ?? "Source is not configured" }, { status: 409 });
+    }
+    if (status.running) {
+      return NextResponse.json({ error: `${status.label} is already running` }, { status: 409 });
+    }
+
+    after(async () => {
+      try {
+        await runSource(source, { trigger: "manual" });
+      } catch (error) {
+        console.error("Manual %s run failed:", source, error);
+      }
+    });
+    return NextResponse.json({ started: true, source }, { status: 202 });
+  } catch (error) {
+    console.error("Error starting ingestion:", error);
+    return NextResponse.json({ error: "Failed to start ingestion" }, { status: 500 });
+  }
+}

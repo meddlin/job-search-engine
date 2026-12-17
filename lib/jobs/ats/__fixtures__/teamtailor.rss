@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+  <channel>
+    <title>Acme AB</title>
+    <description>Current job openings</description>
+    <link>https://acme.teamtailor.com/jobs</link>
+    <item>
+      <title>Senior Security Engineer</title>
+      <description>&lt;p&gt;Guard the &amp;amp; gate.&lt;/p&gt;</description>
+      <pubDate>Fri, 04 Dec 2026 22:43:09 +0100</pubDate>
+      <link>https://acme.teamtailor.com/jobs/1001-senior-security-engineer</link>
+      <remoteStatus>hybrid</remoteStatus>
+      <guid>00000000-0000-4000-8000-00000000a001</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Chicago</tt:name>
+          <tt:address>1 Example Plaza</tt:address>
+          <tt:zip>60603</tt:zip>
+          <tt:city>Chicago</tt:city>
+          <tt:country>United States</tt:country>
+        </tt:location>
+        <tt:location>
+          <tt:name>HQ</tt:name>
+          <tt:city>Stockholm</tt:city>
+          <tt:country>Sweden</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Security</tt:department>
+      <tt:role>Security Engineer</tt:role>
+      <tt:division/>
+    </item>
+    <item>
+      <title>Platform Engineer (Remote)</title>
+      <description><![CDATA[<p>Run the <strong>platform</strong>.</p>]]></description>
+      <pubDate>Mon, 30 Nov 2026 09:00:00 +0000</pubDate>
+      <link>https://acme.teamtailor.com/jobs/1002-platform-engineer</link>
+      <remoteStatus>none</remoteStatus>
+      <guid>00000000-0000-4000-8000-00000000a002</guid>
+      <tt:locations/>
+      <tt:department>Engineering</tt:department>
+    </item>
+    <item>
+      <title>Office Manager</title>
+      <description>&lt;p&gt;Run the office.&lt;/p&gt;</description>
+      <pubDate>Tue, 01 Dec 2026 09:00:00 +0000</pubDate>
+      <link>https://acme.teamtailor.com/jobs/1003-office-manager</link>
+      <remoteStatus>onsite</remoteStatus>
+      <guid>00000000-0000-4000-8000-00000000a003</guid>
+      <tt:locations>
+        <tt:location><tt:name>Stockholm</tt:name><tt:city>Stockholm</tt:city><tt:country>Sweden</tt:country></tt:location>
+      </tt:locations>
+    </item>
+    <item>
+      <description>An item without a title is skipped.</description>
+      <guid>00000000-0000-4000-8000-00000000a004</guid>
+    </item>
+  </channel>
+</rss>

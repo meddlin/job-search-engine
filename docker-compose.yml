@@ -5,11 +5,12 @@ services:
     image: postgres:16-alpine
     container_name: job-search-postgres
     environment:
-      POSTGRES_USER: jobsearch
-      POSTGRES_PASSWORD: jobsearch123
-      POSTGRES_DB: jobsearch
+      POSTGRES_USER: ${POSTGRES_USER:-jobsearch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobsearch123}
+      POSTGRES_DB: ${POSTGRES_DB:-jobsearch}
+    # Bound to loopback only: the database holds resumes and job-search data.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     security_opt:
@@ -19,7 +20,7 @@ services:
       - /var/run/postgresql
       - /tmp
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U jobsearch -d jobsearch"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -30,14 +31,14 @@ services:
     image: dpage/pgadmin4:latest
     container_name: job-search-pgadmin
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@jobsearch.local
-      PGADMIN_DEFAULT_PASSWORD: admin123
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@jobsearch.local}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin123}
       # Newer pgadmin images reject reserved domains such as .local unless allowed.
       PGADMIN_CONFIG_ALLOW_SPECIAL_EMAIL_DOMAINS: "['local']"
       # no-new-privileges strips the capability pgadmin needs to bind port 80.
       PGADMIN_LISTEN_PORT: 8080
     ports:
-      - "5050:8080"
+      - "127.0.0.1:5050:8080"
     volumes:
       - pgadmin_data:/var/lib/pgadmin
     security_opt:
@@ -51,10 +52,15 @@ services:
       dockerfile: Dockerfile
     container_name: job-search-nextjs
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      DATABASE_URL: postgres://jobsearch:jobsearch123@postgres:5432/jobsearch
+      DATABASE_URL: postgres://${POSTGRES_USER:-jobsearch}:${POSTGRES_PASSWORD:-jobsearch123}@postgres:5432/${POSTGRES_DB:-jobsearch}
       NODE_ENV: development
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_FROM_DOCKER:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      JOB_FETCH_CONTACT: ${JOB_FETCH_CONTACT:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - .:/app
       - /app/node_modules
@@ -63,6 +69,33 @@ services:
       postgres:
         condition: service_healthy
     command: npm run dev
+
+  # Scheduled job ingestion (employer ATS boards, Gmail job alerts).
+  # Opt-in: docker compose --profile worker up -d worker
+  worker:
+    profiles: ["worker"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: job-search-worker
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-jobsearch}:${POSTGRES_PASSWORD:-jobsearch123}@postgres:5432/${POSTGRES_DB:-jobsearch}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_FROM_DOCKER:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      JOB_FETCH_CONTACT: ${JOB_FETCH_CONTACT:-}
+      GMAIL_OAUTH_CLIENT_FILE: /app/.secrets/gmail-oauth-client.json
+      GMAIL_TOKEN_FILE: /app/.secrets/gmail-token.json
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: npm run jobs:worker
 
 volumes:
   postgres_data:

@@ -5,7 +5,9 @@ import { usePathname } from "next/navigation";
 import {
   BriefcaseBusiness,
   Building2,
+  Inbox,
   LayoutDashboard,
+  Radar,
   TableProperties,
   Users,
 } from "lucide-react";
@@ -20,6 +22,11 @@ const navigationItems = [
     icon: LayoutDashboard,
   },
   {
+    href: "/review",
+    label: "Review",
+    icon: Inbox,
+  },
+  {
     href: "/kanban",
     label: "Jobs",
     icon: BriefcaseBusiness,
@@ -28,6 +35,11 @@ const navigationItems = [
     href: "/people",
     label: "People",
     icon: Users,
+  },
+  {
+    href: "/sources",
+    label: "Sources",
+    icon: Radar,
   },
   {
     href: "/data",
