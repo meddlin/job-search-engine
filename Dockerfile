@@ -6,7 +6,8 @@ RUN chown node:node /app
 
 USER node
 
-COPY --chown=node:node package*.json ./
+COPY --chown=node:node package*.json prisma.config.ts ./
+COPY --chown=node:node prisma ./prisma
 
 RUN npm install
 
