@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
 import { GET, POST } from "./route";
 
 const { prismaMock } = vi.hoisted(() => ({
@@ -56,6 +57,7 @@ describe("/api/data", () => {
     const response = await POST(
       new Request("http://localhost/api/data", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: entry.name,
           companyInfo: entry.companyInfo,
@@ -81,6 +83,7 @@ describe("/api/data", () => {
     const response = await POST(
       new Request("http://localhost/api/data", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: "Jane Doe" }),
       }),
     );
@@ -89,4 +92,14 @@ describe("/api/data", () => {
     await expect(response.json()).resolves.toEqual({ error: "Missing required fields" });
     expect(prismaMock.dataEntry.create).not.toHaveBeenCalled();
   });
+});
+
+describeCrossSiteGuard({
+  method: "POST",
+  path: "/api/data",
+  send: POST,
+  body: { name: "Jane Doe", companyInfo: "Acme", url: "https://acme.example", industry: "Software" },
+  arrange: () => prismaMock.dataEntry.create.mockResolvedValue({ id: 1 }),
+  effect: () => prismaMock.dataEntry.create,
+  okStatus: 201,
 });

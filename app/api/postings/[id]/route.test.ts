@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
 
 const { reviewMock } = vi.hoisted(() => ({
   reviewMock: { applyTriage: vi.fn(), getPostingDetail: vi.fn() },
@@ -66,4 +67,18 @@ describe("/api/postings/[id]", () => {
     reviewMock.applyTriage.mockResolvedValue(null);
     expect((await PATCH(patchRequest({ action: "restore" }), context("1"))).status).toBe(404);
   });
+});
+
+describeCrossSiteGuard({
+  method: "PATCH",
+  path: "/api/postings/1",
+  send: (request) => PATCH(request, context("1")),
+  body: { action: "shortlist" },
+  arrange: () =>
+    reviewMock.applyTriage.mockResolvedValue({
+      posting: { id: 1, triage: "shortlisted", dismissReason: null, snoozedUntil: null },
+      applicationId: null,
+    }),
+  effect: () => reviewMock.applyTriage,
+  okStatus: 200,
 });

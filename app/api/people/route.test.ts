@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
 import { GET, POST } from "./route";
 
 const { prismaMock } = vi.hoisted(() => ({
@@ -60,6 +61,7 @@ describe("/api/people", () => {
     const response = await POST(
       new Request("http://localhost/api/people", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           firstName: person.firstName,
           lastName: person.lastName,
@@ -89,6 +91,7 @@ describe("/api/people", () => {
     const response = await POST(
       new Request("http://localhost/api/people", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ firstName: "Jane" }),
       }),
     );
@@ -102,6 +105,7 @@ describe("/api/people", () => {
     const response = await POST(
       new Request("http://localhost/api/people", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           firstName: "Jane",
           lastName: "Doe",
@@ -116,4 +120,14 @@ describe("/api/people", () => {
     });
     expect(prismaMock.person.create).not.toHaveBeenCalled();
   });
+});
+
+describeCrossSiteGuard({
+  method: "POST",
+  path: "/api/people",
+  send: POST,
+  body: { firstName: "Jane", lastName: "Doe" },
+  arrange: () => prismaMock.person.create.mockResolvedValue({ id: 1 }),
+  effect: () => prismaMock.person.create,
+  okStatus: 201,
 });

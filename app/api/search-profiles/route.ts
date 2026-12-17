@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 
+import { readJsonBody, rejectCrossSite } from "@/lib/http/guard";
 import { prisma } from "@/lib/prisma";
 import { invalidPatterns } from "@/lib/jobs/profiles";
 import { loadProfiles, refilterPostings } from "@/lib/jobs/store";
@@ -27,13 +28,12 @@ function stringList(value: unknown, field: string, maxItems = 50): string[] | { 
 
 /** Updates one profile's filters, then re-applies all profiles to stored postings. */
 export async function PUT(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
-    let body: Record<string, unknown>;
-    try {
-      body = (await request.json()) as Record<string, unknown>;
-    } catch {
-      return NextResponse.json({ error: "Body must be JSON" }, { status: 400 });
-    }
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.body as Record<string, unknown>;
     if (typeof body.key !== "string") return NextResponse.json({ error: "key is required" }, { status: 400 });
     const existing = await prisma.searchProfile.findUnique({ where: { key: body.key } });
     if (!existing) return NextResponse.json({ error: "Profile not found" }, { status: 404 });
