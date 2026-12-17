@@ -9,6 +9,7 @@ permissions:
   actions: read
   contents: read
   issues: write
+  pull-requests: write
   security-events: write
 
 jobs:
@@ -45,6 +46,9 @@ jobs:
           category: opengrep
 
       - name: Comment OpenGrep findings
+        # Dependabot PRs get a read-only token, so posting can 403. The comment is
+        # informational; the next step is what blocks on findings.
+        continue-on-error: true
         if: >-
           always() &&
           steps.opengrep.outputs.exit_code != '0' &&

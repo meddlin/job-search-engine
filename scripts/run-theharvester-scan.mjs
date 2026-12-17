@@ -217,7 +217,7 @@ export function startScanHeartbeat(
         data: { heartbeatAt: new Date() },
       });
     } catch (error) {
-      console.error(`Failed to update heartbeat for OSINT scan ${scanId}:`, error);
+      console.error("Failed to update heartbeat for OSINT scan %s:", scanId, error);
     } finally {
       heartbeatInFlight = false;
     }
@@ -262,7 +262,7 @@ async function main() {
       try {
         await markQueuedScanFailed(prisma, scanId, error);
       } catch (updateError) {
-        console.error(`Failed to record startup error for OSINT scan ${scanId}:`, updateError);
+        console.error("Failed to record startup error for OSINT scan %s:", scanId, updateError);
       }
     }
 
