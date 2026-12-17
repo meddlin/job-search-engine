@@ -6,13 +6,11 @@
 
 workflow:
   rules:
-    # Merge requests into main (the GitHub workflows' `pull_request: branches: [main]`)
+    # Only merge requests into main, as on GitHub (`pull_request: branches: [main]`): tests
+    # and OpenGrep run when an MR is opened and on each push to it. Branch pushes and the
+    # merge into main run nothing. The MR pipeline tests the branch head, not the merge
+    # result, so a branch behind main should be rebased before merging.
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
-    # A branch with an open MR already gets the MR pipeline; skip the duplicate
-    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
-      when: never
-    # Pushes to main (after a merge), so main always shows its own status
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 stages: [test]
 
