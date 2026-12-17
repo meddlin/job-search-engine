@@ -7,22 +7,24 @@ datasource db {
 }
 
 model JobApplication {
-  id                 Int       @id @default(autoincrement())
-  companyName        String?   @map("company_name") @db.VarChar(255)
-  positionTitle      String?   @map("position_title") @db.VarChar(255)
-  status             String?   @db.VarChar(20)
-  remote             String?   @db.VarChar(10)
-  applied            Boolean?  @default(false) @map("applied")
-  notes              String?   @db.Text
-  jobUrl             String?   @map("job_url") @db.VarChar(500)
-  jobDescription     String?   @map("job_description") @db.Text
-  recruiterName      String?   @map("recruiter_name") @db.VarChar(255)
-  recruitingAgency   String?   @map("recruiting_agency") @db.VarChar(255)
-  recruiterEmail     String?   @map("recruiter_email") @db.VarChar(255)
-  recruiterPhone     String?   @map("recruiter_phone") @db.VarChar(50)
-  recruiterLinkedin  String?   @map("recruiter_linkedin") @db.VarChar(500)
-  dateAdded          DateTime  @default(now()) @map("date_added") @db.Timestamp(6)
-  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamp(6)
+  id                Int         @id @default(autoincrement())
+  companyName       String?     @map("company_name") @db.VarChar(255)
+  positionTitle     String?     @map("position_title") @db.VarChar(255)
+  status            String?     @db.VarChar(20)
+  remote            String?     @db.VarChar(10)
+  applied           Boolean?    @default(false) @map("applied")
+  notes             String?     @db.Text
+  jobUrl            String?     @map("job_url") @db.VarChar(500)
+  jobDescription    String?     @map("job_description") @db.Text
+  recruiterName     String?     @map("recruiter_name") @db.VarChar(255)
+  recruitingAgency  String?     @map("recruiting_agency") @db.VarChar(255)
+  recruiterEmail    String?     @map("recruiter_email") @db.VarChar(255)
+  recruiterPhone    String?     @map("recruiter_phone") @db.VarChar(50)
+  recruiterLinkedin String?     @map("recruiter_linkedin") @db.VarChar(500)
+  jobPostingId      Int?        @unique @map("job_posting_id")
+  jobPosting        JobPosting? @relation(fields: [jobPostingId], references: [id], onDelete: SetNull)
+  dateAdded         DateTime    @default(now()) @map("date_added") @db.Timestamp(6)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamp(6)
 
   @@map("job_applications")
 }
@@ -101,17 +103,168 @@ model CompanyOsintFinding {
 }
 
 model Person {
+  id          Int      @id @default(autoincrement())
+  firstName   String   @map("first_name") @db.VarChar(255)
+  lastName    String   @map("last_name") @db.VarChar(255)
+  email       String?  @db.VarChar(255)
+  phone       String?  @db.VarChar(50)
+  company     String?  @db.VarChar(255)
+  notes       String?  @db.Text
+  isRecruiter Boolean  @default(false) @map("is_recruiter")
+  linkedinUrl String?  @map("linkedin_url") @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@map("people")
+}
+
+// ---------------------------------------------------------------------------
+// Automated job search (see docs/research/automated-job-search.md)
+// ---------------------------------------------------------------------------
+
+enum SourceRunStatus {
+  running
+  completed
+  failed
+}
+
+/// One execution of an ingestion source (employer ATS boards, Gmail alerts).
+model SourceRun {
+  id           Int             @id @default(autoincrement())
+  sourceKey    String          @map("source_key") @db.VarChar(50)
+  trigger      String          @db.VarChar(20)
+  status       SourceRunStatus @default(running)
+  startedAt    DateTime        @default(now()) @map("started_at") @db.Timestamp(6)
+  heartbeatAt  DateTime?       @map("heartbeat_at") @db.Timestamp(6)
+  finishedAt   DateTime?       @map("finished_at") @db.Timestamp(6)
+  requestCount Int             @default(0) @map("request_count")
+  fetchedCount Int             @default(0) @map("fetched_count")
+  createdCount Int             @default(0) @map("created_count")
+  updatedCount Int             @default(0) @map("updated_count")
+  closedCount  Int             @default(0) @map("closed_count")
+  errorMessage String?         @map("error_message") @db.Text
+  details      Json?
+
+  @@index([sourceKey, startedAt])
+  @@map("source_runs")
+}
+
+/// An employer whose public ATS job board is polled.
+model Company {
+  id                  Int          @id @default(autoincrement())
+  name                String       @db.VarChar(255)
+  atsVendor           String       @map("ats_vendor") @db.VarChar(30)
+  atsSlug             String       @map("ats_slug") @db.VarChar(255)
+  careersUrl          String?      @map("careers_url") @db.VarChar(1000)
+  watch               Boolean      @default(true)
+  origin              String       @default("manual") @db.VarChar(30)
+  etag                String?      @db.VarChar(500)
+  lastPolledAt        DateTime?    @map("last_polled_at") @db.Timestamp(6)
+  lastStatus          Int?         @map("last_status")
+  lastError           String?      @map("last_error") @db.Text
+  consecutiveFailures Int          @default(0) @map("consecutive_failures")
+  openPostingCount    Int          @default(0) @map("open_posting_count")
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamp(6)
+  postings            JobPosting[]
+
+  @@unique([atsVendor, atsSlug])
+  @@map("companies")
+}
+
+/// One real job, merged across every place it was seen.
+model JobPosting {
+  id              Int             @id @default(autoincrement())
+  companyId       Int?            @map("company_id")
+  company         Company?        @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  companyName     String          @map("company_name") @db.VarChar(255)
+  normCompany     String          @map("norm_company") @db.VarChar(255)
+  title           String          @db.VarChar(500)
+  normTitle       String          @map("norm_title") @db.VarChar(500)
+  locationText    String?         @map("location_text") @db.VarChar(1000)
+  country         String?         @db.VarChar(10)
+  remoteType      String          @default("unknown") @map("remote_type") @db.VarChar(10)
+  compMin         Int?            @map("comp_min")
+  compMax         Int?            @map("comp_max")
+  compCurrency    String?         @map("comp_currency") @db.VarChar(10)
+  compInterval    String?         @map("comp_interval") @db.VarChar(20)
+  descriptionHtml String?         @map("description_html") @db.Text
+  descriptionText String?         @map("description_text") @db.Text
+  url             String?         @db.VarChar(2000)
+  applyUrl        String?         @map("apply_url") @db.VarChar(2000)
+  postedAt        DateTime?       @map("posted_at") @db.Timestamp(6)
+  firstSeenAt     DateTime        @default(now()) @map("first_seen_at") @db.Timestamp(6)
+  lastSeenAt      DateTime        @default(now()) @map("last_seen_at") @db.Timestamp(6)
+  closedAt        DateTime?       @map("closed_at") @db.Timestamp(6)
+  contentHash     String?         @map("content_hash") @db.VarChar(64)
+  matchedProfiles String[]        @default([]) @map("matched_profiles")
+  triage          String          @default("new") @db.VarChar(20)
+  dismissReason   String?         @map("dismiss_reason") @db.VarChar(50)
+  snoozedUntil    DateTime?       @map("snoozed_until") @db.Timestamp(6)
+  reviewedAt      DateTime?       @map("reviewed_at") @db.Timestamp(6)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamp(6)
+  sightings       JobSighting[]
+  application     JobApplication?
+
+  @@index([triage])
+  @@index([normCompany, normTitle])
+  @@index([firstSeenAt])
+  @@map("job_postings")
+}
+
+/// Every place a posting was seen: an ATS board entry or a job-alert email.
+model JobSighting {
+  id          Int        @id @default(autoincrement())
+  postingId   Int        @map("posting_id")
+  posting     JobPosting @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  source      String     @db.VarChar(40)
+  externalId  String     @map("external_id") @db.VarChar(255)
+  url         String?    @db.VarChar(2000)
+  raw         Json?
+  missingRuns Int        @default(0) @map("missing_runs")
+  firstSeenAt DateTime   @default(now()) @map("first_seen_at") @db.Timestamp(6)
+  lastSeenAt  DateTime   @default(now()) @map("last_seen_at") @db.Timestamp(6)
+  closedAt    DateTime?  @map("closed_at") @db.Timestamp(6)
+
+  @@unique([source, externalId])
+  @@index([postingId])
+  @@map("job_sightings")
+}
+
+/// Deterministic filters for one search track (e.g. Senior SWE, AppSec).
+model SearchProfile {
   id           Int      @id @default(autoincrement())
-  firstName    String   @map("first_name") @db.VarChar(255)
-  lastName     String   @map("last_name") @db.VarChar(255)
-  email        String?  @db.VarChar(255)
-  phone        String?  @db.VarChar(50)
-  company      String?  @db.VarChar(255)
-  notes        String?  @db.Text
-  isRecruiter  Boolean  @default(false) @map("is_recruiter")
-  linkedinUrl  String?  @map("linkedin_url") @db.VarChar(500)
+  key          String   @unique @db.VarChar(50)
+  name         String   @db.VarChar(255)
+  titleInclude String[] @default([]) @map("title_include")
+  titleExclude String[] @default([]) @map("title_exclude")
+  textExclude  String[] @default([]) @map("text_exclude")
+  remoteTypes  String[] @default([]) @map("remote_types")
+  countries    String[] @default([])
+  maxAgeDays   Int      @default(21) @map("max_age_days")
+  minSalary    Int?     @map("min_salary")
+  enabled      Boolean  @default(true)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
 
-  @@map("people")
+  @@map("search_profiles")
+}
+
+/// Audit trail of Gmail messages the ingestion script looked at. Bodies are never stored.
+model IngestedEmail {
+  id             Int       @id @default(autoincrement())
+  gmailMessageId String    @unique @map("gmail_message_id") @db.VarChar(100)
+  fromAddress    String    @map("from_address") @db.VarChar(500)
+  subject        String?   @db.VarChar(1000)
+  receivedAt     DateTime? @map("received_at") @db.Timestamp(6)
+  sourceKey      String    @map("source_key") @db.VarChar(40)
+  status         String    @db.VarChar(30)
+  parser         String?   @db.VarChar(30)
+  jobsFound      Int       @default(0) @map("jobs_found")
+  errorMessage   String?   @map("error_message") @db.Text
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([receivedAt])
+  @@map("ingested_emails")
 }
