@@ -12,22 +12,36 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql
+      - /tmp
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U jobsearch -d jobsearch"]
       interval: 5s
       timeout: 5s
       retries: 5
 
-  pgadmin:
+  # pgadmin's entrypoint rewrites /pgadmin4/config_distro.py on every start, so its
+  # root filesystem cannot be read-only.
+  pgadmin: # nosemgrep: yaml.docker-compose.security.writable-filesystem-service.writable-filesystem-service
     image: dpage/pgadmin4:latest
     container_name: job-search-pgadmin
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@jobsearch.local
       PGADMIN_DEFAULT_PASSWORD: admin123
+      # Newer pgadmin images reject reserved domains such as .local unless allowed.
+      PGADMIN_CONFIG_ALLOW_SPECIAL_EMAIL_DOMAINS: "['local']"
+      # no-new-privileges strips the capability pgadmin needs to bind port 80.
+      PGADMIN_LISTEN_PORT: 8080
     ports:
-      - "5050:80"
+      - "5050:8080"
     volumes:
       - pgadmin_data:/var/lib/pgadmin
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - postgres
 
