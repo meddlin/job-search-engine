@@ -40,7 +40,7 @@ jobs:
 
       - name: Upload OpenGrep SARIF
         if: always() && hashFiles('opengrep.sarif') != ''
-        uses: github/codeql-action/upload-sarif@eec0bff2f6c15bf3f1e8a0152f94d17664a06a06 # v4
+        uses: github/codeql-action/upload-sarif@ae92842b0e1a71cb1096410484456aebdbfe6541 # v4
         with:
           sarif_file: opengrep.sarif
           category: opengrep
