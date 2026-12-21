@@ -42,6 +42,8 @@ Built so far, covering Phases 0–1 of §8 plus the Gmail part of Phase 2:
 - **Sources:** the `Source`/`Company`/`JobPosting`/`JobSighting`/`SearchProfile`/`IngestedEmail` schema; the policy-enforcing fetcher; Greenhouse, Lever and Ashby adapters.
 - **Gmail:** alert ingestion with a DMARC gate and LinkedIn/Indeed/generic parsers.
 - **Review:** the `/review` inbox with keyboard triage, and the `/sources` page.
+- **More ATS adapters (M5, part):** Workable, Recruitee, Gem, Pinpoint, Teamtailor (RSS) and Personio (XML).
+- **Alert resolver (M1):** for companies seen only in alert emails, likely board names are probed on the vendors that 404 unknown boards (Greenhouse, Lever, Ashby, Workable, Gem). A board is accepted only when it lists an alerted title, and the alert job is merged with the employer posting. Results are cached in `company_resolutions` (misses retried after 30 days), runs are capped at 60 requests, boards found are suggested on `/sources`, and links can be pasted in bulk.
 - **Resume library (M2):** upload PDF/DOCX → isolated text extraction → local-model structuring → deterministic verbatim and date checks → review screen → experience bank with approve/retire, SWE/AppSec tracks, metric notes, `pg_trgm` duplicate merging and alias-table skill tags. See the README's "Resume Library" section.
 
 ### Where Ollama fits

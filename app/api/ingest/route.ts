@@ -1,7 +1,7 @@
 import { after, NextResponse } from "next/server";
 
 import { readJsonBody, rejectCrossSite } from "@/lib/http/guard";
-import { getSourceStatuses, isSourceKey, runSource } from "@/lib/jobs/sources";
+import { getSourceStatuses, isSourceKey, runSource, SOURCE_KEYS } from "@/lib/jobs/sources";
 
 export const runtime = "nodejs";
 
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     const body = parsed.body as Record<string, unknown>;
     const source = body.source;
     if (!isSourceKey(source)) {
-      return NextResponse.json({ error: "source must be ats_boards or gmail_alerts" }, { status: 400 });
+      return NextResponse.json({ error: `source must be one of ${SOURCE_KEYS.join(", ")}` }, { status: 400 });
     }
 
     const status = (await getSourceStatuses()).find((entry) => entry.key === source);
