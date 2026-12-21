@@ -1,8 +1,9 @@
 import { prisma } from "@/lib/prisma";
 
-import { ATS_ADAPTERS, atsHosts, getAtsAdapter, type AtsVendor } from "../ats";
+import { ATS_ADAPTERS, atsHosts, getAtsAdapter, type AtsAdapter, type AtsBoardParseResult, type AtsVendor } from "../ats";
 import { buildUserAgent, FetchPolicyError, PoliteFetcher, type FetchAuditEntry } from "../fetcher";
 import { completeSourceRun, failSourceRun, heartbeatSourceRun, startSourceRun } from "../runs";
+import type { ProfileRule } from "../profiles";
 import { loadProfiles, upsertPosting } from "../store";
 import { emptyRunStats, type RunSummary, type RunTrigger } from "../types";
 
@@ -88,6 +89,65 @@ async function markMissing(companyId: number, source: string, seen: Set<string>,
   return closed;
 }
 
+export interface AppliedBoard {
+  created: number;
+  updated: number;
+  closed: number;
+  /** Posting id holding each board posting's sighting, by external id. */
+  postingIds: Map<string, number>;
+}
+
+/**
+ * Stores a board's parsed postings for a company: upserts each one, closes
+ * sightings missing from a complete list, and records the poll on the company.
+ * Shared by the scheduled poll and the alert resolver, so a board fetched once
+ * is never fetched again just to be stored.
+ *
+ * With `only`, just those postings are stored (the alert resolver uses it for
+ * companies you don't watch). Nothing is closed and the ETag is not saved, so
+ * the first full poll after you start watching reads the whole board.
+ */
+export async function applyBoardResponse(
+  company: { id: number },
+  adapter: AtsAdapter,
+  parsed: AtsBoardParseResult,
+  response: { status: number; etag: string | null },
+  context: { profiles: ProfileRule[]; now: Date; only?: Set<string> },
+): Promise<AppliedBoard> {
+  const applied: AppliedBoard = { created: 0, updated: 0, closed: 0, postingIds: new Map() };
+  const postings = context.only
+    ? parsed.postings.filter((posting) => context.only!.has(posting.externalId))
+    : parsed.postings;
+  for (const posting of postings) {
+    const result = await upsertPosting(posting, { profiles: context.profiles, companyId: company.id, now: context.now });
+    applied.postingIds.set(posting.externalId, result.postingId);
+    if (result.outcome === "created") applied.created += 1;
+    if (result.outcome === "updated" || result.outcome === "merged") applied.updated += 1;
+  }
+
+  const complete =
+    !context.only &&
+    parsed.complete !== false &&
+    (parsed.reportedTotal === null || parsed.rawCount >= parsed.reportedTotal);
+  if (complete) {
+    applied.closed = await markMissing(company.id, adapter.vendor, new Set(applied.postingIds.keys()), context.now);
+  }
+
+  const openPostingCount = await prisma.jobPosting.count({ where: { companyId: company.id, closedAt: null } });
+  await prisma.company.update({
+    where: { id: company.id },
+    data: {
+      ...(context.only ? {} : { etag: response.etag }),
+      lastPolledAt: context.now,
+      lastStatus: response.status,
+      lastError: null,
+      consecutiveFailures: 0,
+      openPostingCount,
+    },
+  });
+  return applied;
+}
+
 export interface AtsIngestOptions {
   trigger: RunTrigger;
   /** Poll only these companies (default: every watched company). */
@@ -147,34 +207,10 @@ export async function runAtsIngest(options: AtsIngestOptions): Promise<RunSummar
 
         const parsed = adapter.parseList(response.body, { slug: company.atsSlug, companyName: company.name });
         stats.fetchedCount += parsed.postings.length;
-        const seen = new Set<string>();
-        for (const posting of parsed.postings) {
-          const result = await upsertPosting(posting, { profiles, companyId: company.id, now });
-          seen.add(posting.externalId);
-          if (result.outcome === "created") stats.createdCount += 1;
-          if (result.outcome === "updated" || result.outcome === "merged") stats.updatedCount += 1;
-        }
-
-        const complete =
-          parsed.complete !== false && (parsed.reportedTotal === null || parsed.rawCount >= parsed.reportedTotal);
-        if (complete) {
-          stats.closedCount += await markMissing(company.id, adapter.vendor, seen, now);
-        }
-
-        const openPostingCount = await prisma.jobPosting.count({
-          where: { companyId: company.id, closedAt: null },
-        });
-        await prisma.company.update({
-          where: { id: company.id },
-          data: {
-            etag: response.etag,
-            lastPolledAt: now,
-            lastStatus: response.status,
-            lastError: null,
-            consecutiveFailures: 0,
-            openPostingCount,
-          },
-        });
+        const applied = await applyBoardResponse(company, adapter, parsed, response, { profiles, now });
+        stats.createdCount += applied.created;
+        stats.updatedCount += applied.updated;
+        stats.closedCount += applied.closed;
         log(`${company.name}: ${parsed.postings.length} open postings`);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

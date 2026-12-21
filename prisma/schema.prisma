@@ -151,25 +151,49 @@ model SourceRun {
 
 /// An employer whose public ATS job board is polled.
 model Company {
-  id                  Int          @id @default(autoincrement())
-  name                String       @db.VarChar(255)
-  atsVendor           String       @map("ats_vendor") @db.VarChar(30)
-  atsSlug             String       @map("ats_slug") @db.VarChar(255)
-  careersUrl          String?      @map("careers_url") @db.VarChar(1000)
-  watch               Boolean      @default(true)
-  origin              String       @default("manual") @db.VarChar(30)
-  etag                String?      @db.VarChar(500)
-  lastPolledAt        DateTime?    @map("last_polled_at") @db.Timestamp(6)
-  lastStatus          Int?         @map("last_status")
-  lastError           String?      @map("last_error") @db.Text
-  consecutiveFailures Int          @default(0) @map("consecutive_failures")
-  openPostingCount    Int          @default(0) @map("open_posting_count")
-  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamp(6)
-  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamp(6)
+  id                  Int                 @id @default(autoincrement())
+  name                String              @db.VarChar(255)
+  atsVendor           String              @map("ats_vendor") @db.VarChar(30)
+  atsSlug             String              @map("ats_slug") @db.VarChar(255)
+  careersUrl          String?             @map("careers_url") @db.VarChar(1000)
+  watch               Boolean             @default(true)
+  origin              String              @default("manual") @db.VarChar(30)
+  etag                String?             @db.VarChar(500)
+  lastPolledAt        DateTime?           @map("last_polled_at") @db.Timestamp(6)
+  lastStatus          Int?                @map("last_status")
+  lastError           String?             @map("last_error") @db.Text
+  consecutiveFailures Int                 @default(0) @map("consecutive_failures")
+  openPostingCount    Int                 @default(0) @map("open_posting_count")
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamp(6)
   postings            JobPosting[]
+  resolutions         CompanyResolution[]
 
   @@unique([atsVendor, atsSlug])
   @@map("companies")
+}
+
+/// Cache of attempts to find the public ATS board of a company seen only in job-alert emails.
+model CompanyResolution {
+  id          Int      @id @default(autoincrement())
+  normCompany String   @unique @map("norm_company") @db.VarChar(255)
+  displayName String   @map("display_name") @db.VarChar(255)
+  /// found | not_found | ambiguous
+  status      String   @db.VarChar(20)
+  atsVendor   String?  @map("ats_vendor") @db.VarChar(30)
+  atsSlug     String?  @map("ats_slug") @db.VarChar(255)
+  companyId   Int?     @map("company_id")
+  company     Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  alertCount  Int      @default(0) @map("alert_count")
+  /// Slugs probed, as "vendor:slug".
+  tried       String[] @default([])
+  detail      String?  @db.Text
+  checkedAt   DateTime @map("checked_at") @db.Timestamp(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@index([status])
+  @@map("company_resolutions")
 }
 
 /// One real job, merged across every place it was seen.

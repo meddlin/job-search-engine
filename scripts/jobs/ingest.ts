@@ -5,21 +5,25 @@
  *   npm run jobs:ingest -- --source ats         # employer job boards only
  *   npm run jobs:ingest -- --source gmail --dry-run   # parse alerts, write nothing
  *   npm run jobs:ingest -- --source gmail --lookback-days 30
+ *   npm run jobs:ingest -- --source resolve     # find employer boards for alert-only jobs
  *   npm run jobs:ingest -- --refilter           # re-apply search profiles to stored postings
  */
 import { parseArgs } from "node:util";
 
 import { ATS_SOURCE_KEY } from "@/lib/jobs/ingest/atsBoards";
+import { RESOLVER_SOURCE_KEY } from "@/lib/jobs/resolve/alertResolver";
 import { GMAIL_SOURCE_KEY, runSource, type SourceKey } from "@/lib/jobs/sources";
 import { refilterPostings } from "@/lib/jobs/store";
 import type { RunSummary } from "@/lib/jobs/types";
 
 const SOURCE_ALIASES: Record<string, SourceKey[]> = {
-  all: [ATS_SOURCE_KEY, GMAIL_SOURCE_KEY],
+  all: [ATS_SOURCE_KEY, GMAIL_SOURCE_KEY, RESOLVER_SOURCE_KEY],
   ats: [ATS_SOURCE_KEY],
   [ATS_SOURCE_KEY]: [ATS_SOURCE_KEY],
   gmail: [GMAIL_SOURCE_KEY],
   [GMAIL_SOURCE_KEY]: [GMAIL_SOURCE_KEY],
+  resolve: [RESOLVER_SOURCE_KEY],
+  [RESOLVER_SOURCE_KEY]: [RESOLVER_SOURCE_KEY],
 };
 
 function printSummary(summary: RunSummary) {
@@ -48,7 +52,7 @@ async function main() {
 
   if (values.help) {
     console.log(
-      "Usage: npm run jobs:ingest -- [--source all|ats|gmail] [--dry-run] [--lookback-days N] [--company ID ...] [--refilter]",
+      "Usage: npm run jobs:ingest -- [--source all|ats|gmail|resolve] [--dry-run] [--lookback-days N] [--company ID ...] [--refilter]",
     );
     return;
   }
@@ -60,7 +64,7 @@ async function main() {
   }
 
   const sources = SOURCE_ALIASES[values.source ?? "all"];
-  if (!sources) throw new Error(`Unknown --source "${values.source}". Use all, ats or gmail.`);
+  if (!sources) throw new Error(`Unknown --source "${values.source}". Use all, ats, gmail or resolve.`);
 
   const lookbackDays = values["lookback-days"] ? Number(values["lookback-days"]) : undefined;
   if (lookbackDays !== undefined && !(lookbackDays > 0)) throw new Error("--lookback-days must be a positive number");

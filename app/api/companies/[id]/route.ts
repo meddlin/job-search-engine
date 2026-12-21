@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import { readJsonBody, rejectCrossSite } from "@/lib/http/guard";
 import { prisma } from "@/lib/prisma";
+import { runAtsIngest } from "@/lib/jobs/ingest/atsBoards";
 
 export const runtime = "nodejs";
 
@@ -38,6 +39,16 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     const existing = await prisma.company.findUnique({ where: { id } });
     if (!existing) return NextResponse.json({ error: "Company not found" }, { status: 404 });
     const company = await prisma.company.update({ where: { id }, data });
+    // A company you start watching may hold only the jobs from your alerts: read its whole board now.
+    if (data.watch === true && !existing.watch) {
+      after(async () => {
+        try {
+          await runAtsIngest({ trigger: "manual", companyIds: [id] });
+        } catch (error) {
+          console.error("Polling newly watched company %s failed:", id, error);
+        }
+      });
+    }
     return NextResponse.json(company);
   } catch (error) {
     console.error("Error updating company:", error);

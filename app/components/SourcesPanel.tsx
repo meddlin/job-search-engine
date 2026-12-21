@@ -13,6 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { formatAge, sourceLabel } from "@/lib/jobs/format";
 
+import CompanySuggestions from "./CompanySuggestions";
+
 type SourceStatus = {
   key: string;
   label: string;
@@ -46,6 +48,26 @@ type Company = {
   openPostingCount: number;
   boardUrl: string | null;
 };
+
+type BulkResult = {
+  url: string;
+  status: "added" | "exists" | "unrecognized" | "not_found" | "error";
+  companyId?: number;
+  name?: string;
+  jobCount?: number;
+  error?: string;
+};
+
+function bulkResultText(result: BulkResult): string {
+  switch (result.status) {
+    case "added":
+      return `Added ${result.name} (${result.jobCount ?? 0} open postings)`;
+    case "exists":
+      return `${result.name} is already on your list`;
+    default:
+      return result.error ?? "Could not add";
+  }
+}
 
 type Profile = {
   key: string;
@@ -167,12 +189,17 @@ function SourcesCard() {
   );
 }
 
-function CompaniesCard() {
+function CompaniesCard({ version }: { version: number }) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkResults, setBulkResults] = useState<BulkResult[] | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/companies");
@@ -181,7 +208,42 @@ function CompaniesCard() {
 
   useEffect(() => {
     void Promise.resolve().then(load);
-  }, [load]);
+  }, [load, version]);
+
+  const addMany = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBulkBusy(true);
+    setBulkError(null);
+    setBulkResults(null);
+    try {
+      const response = await fetch("/api/companies/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ urls: bulkText.split(/\s+/).filter(Boolean) }),
+      });
+      const body: { results?: BulkResult[]; error?: string } = await response.json();
+      if (!response.ok) {
+        setBulkError(body.error ?? "Could not add the companies");
+        return;
+      }
+      const results = body.results ?? [];
+      setBulkResults(results);
+      setBulkText("");
+      await load();
+      // New boards are polled in the background; refresh until they land (about 30 s at most).
+      const addedIds = new Set(results.flatMap((result) => (result.status === "added" && result.companyId ? [result.companyId] : [])));
+      for (let attempt = 0; attempt < 10 && addedIds.size > 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        const refreshed = await fetch("/api/companies");
+        if (!refreshed.ok) break;
+        const list = (await refreshed.json()) as Company[];
+        setCompanies(list);
+        if (list.filter((entry) => addedIds.has(entry.id)).every((entry) => entry.lastPolledAt)) break;
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -275,6 +337,46 @@ function CompaniesCard() {
               {message.text}
             </p>
           )
+        ) : null}
+
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="w-fit"
+          onClick={() => setBulkOpen((value) => !value)}
+          aria-expanded={bulkOpen}
+        >
+          Paste several links
+        </Button>
+        {bulkOpen ? (
+          <form onSubmit={(event) => void addMany(event)} className="flex flex-col gap-2 rounded-lg border border-dashed p-3">
+            <Label htmlFor="company-bulk">Job-board links, one per line (up to 25)</Label>
+            <Textarea
+              id="company-bulk"
+              className="min-h-28 font-mono text-xs"
+              value={bulkText}
+              onChange={(event) => setBulkText(event.target.value)}
+              placeholder={"https://job-boards.greenhouse.io/acme\nhttps://jobs.lever.co/globex"}
+            />
+            <p className="text-xs text-muted-foreground">
+              Each new board is checked with one request (paced, at most one a second per site) before it is saved.
+            </p>
+            <Button type="submit" size="sm" className="w-fit" disabled={bulkBusy || !bulkText.trim()}>
+              {bulkBusy ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Plus data-icon="inline-start" />}
+              {bulkBusy ? "Checking boards…" : "Add all"}
+            </Button>
+            {bulkError ? <Problem message={bulkError} /> : null}
+            {bulkResults ? (
+              <ul className="flex flex-col gap-1 text-sm" aria-label="Bulk add results">
+                {bulkResults.map((result) => (
+                  <li key={result.url} className={result.status === "added" || result.status === "exists" ? "" : "text-destructive"}>
+                    <span className="font-mono text-xs text-muted-foreground">{result.url}</span>: {bulkResultText(result)}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </form>
         ) : null}
 
         {companies.length === 0 ? (
@@ -524,10 +626,12 @@ function ProfilesCard() {
 }
 
 export default function SourcesPanel() {
+  const [companiesVersion, setCompaniesVersion] = useState(0);
   return (
     <div className="flex flex-col gap-6">
       <SourcesCard />
-      <CompaniesCard />
+      <CompanySuggestions onCompaniesChanged={() => setCompaniesVersion((version) => version + 1)} />
+      <CompaniesCard version={companiesVersion} />
       <ProfilesCard />
     </div>
   );

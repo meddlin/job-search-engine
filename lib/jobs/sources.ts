@@ -4,12 +4,15 @@ import { ATS_ADAPTERS } from "./ats";
 import { getGmailStatus } from "./gmail/config";
 import { ATS_SOURCE_KEY, runAtsIngest } from "./ingest/atsBoards";
 import { runGmailAlertIngest } from "./ingest/gmailAlerts";
+import { probeVendors, RESOLVER_SOURCE_KEY, runAlertResolution } from "./resolve/alertResolver";
 import { lastCompletedRun } from "./runs";
 import type { RunSummary, RunTrigger } from "./types";
 
 export const GMAIL_SOURCE_KEY = "gmail_alerts";
 
-export type SourceKey = typeof ATS_SOURCE_KEY | typeof GMAIL_SOURCE_KEY;
+export type SourceKey = typeof ATS_SOURCE_KEY | typeof GMAIL_SOURCE_KEY | typeof RESOLVER_SOURCE_KEY;
+
+export const SOURCE_KEYS: SourceKey[] = [ATS_SOURCE_KEY, GMAIL_SOURCE_KEY, RESOLVER_SOURCE_KEY];
 
 /**
  * The source registry from the research doc (§2.5): each source records the
@@ -51,11 +54,22 @@ export function sourceDefinitions(): SourceDefinition[] {
       basisUrls: ["https://developers.google.com/workspace/gmail/api/auth/scopes"],
       intervalMinutes: intervalFromEnv("JOB_GMAIL_INTERVAL_MINUTES", 60),
     },
+    {
+      // Listed after Gmail so the worker resolves new alerts right after reading them.
+      key: RESOLVER_SOURCE_KEY,
+      label: "Alert job details",
+      description: `Finds the employer's own job board for companies seen only in alert emails, by checking likely board names on ${probeVendors()
+        .map((adapter) => adapter.label)
+        .join(", ")}. A board is used only if it lists an alerted title; the full description, salary and apply link then replace the alert summary.`,
+      tosClass: "allowed",
+      basisUrls: probeVendors().map((adapter) => adapter.basisUrl),
+      intervalMinutes: intervalFromEnv("JOB_RESOLVER_INTERVAL_MINUTES", 60),
+    },
   ];
 }
 
 export function isSourceKey(value: unknown): value is SourceKey {
-  return value === ATS_SOURCE_KEY || value === GMAIL_SOURCE_KEY;
+  return (SOURCE_KEYS as unknown[]).includes(value);
 }
 
 export interface SourceStatus extends SourceDefinition {
@@ -82,6 +96,10 @@ async function configuration(key: SourceKey): Promise<{ configured: boolean; hin
   if (key === GMAIL_SOURCE_KEY) {
     const status = getGmailStatus();
     return { configured: status.configured, hint: status.configured ? null : (status.reason ?? "Run npm run gmail:auth") };
+  }
+  if (key === RESOLVER_SOURCE_KEY) {
+    // Always ready: a run with no alert-only postings ends at once without a request.
+    return { configured: true, hint: null };
   }
   const watched = await prisma.company.count({ where: { watch: true } });
   return { configured: watched > 0, hint: watched > 0 ? null : "Add a company to watch" };
@@ -135,6 +153,9 @@ export interface RunSourceOptions {
 export async function runSource(key: SourceKey, options: RunSourceOptions): Promise<RunSummary> {
   if (key === ATS_SOURCE_KEY) {
     return runAtsIngest({ trigger: options.trigger, companyIds: options.companyIds, log: options.log });
+  }
+  if (key === RESOLVER_SOURCE_KEY) {
+    return runAlertResolution({ trigger: options.trigger, log: options.log });
   }
   return runGmailAlertIngest({
     trigger: options.trigger,

@@ -1,14 +1,20 @@
 // @vitest-environment node
-import { vi } from "vitest";
-import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
+import { describe, expect, it, vi } from "vitest";
+import { apiRequest, describeCrossSiteGuard } from "@/lib/http/guard.testing";
 
-const { prismaMock } = vi.hoisted(() => ({
+const { prismaMock, ingestMock } = vi.hoisted(() => ({
   prismaMock: {
     company: { findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
   },
+  ingestMock: { runAtsIngest: vi.fn() },
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
+vi.mock("@/lib/jobs/ingest/atsBoards", () => ingestMock);
+vi.mock("next/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/server")>();
+  return { ...actual, after: (callback: () => unknown) => void callback() };
+});
 
 import { DELETE, PATCH } from "./route";
 
@@ -37,4 +43,24 @@ describeCrossSiteGuard({
   },
   effect: () => prismaMock.company.delete,
   okStatus: 200,
+});
+
+describe("PATCH /api/companies/[id] watch", () => {
+  it("polls the whole board when you start watching a company", async () => {
+    vi.clearAllMocks();
+    prismaMock.company.findUnique.mockResolvedValue({ id: 1, name: "Acme", watch: false });
+    prismaMock.company.update.mockResolvedValue({ id: 1, name: "Acme", watch: true });
+    const response = await PATCH(apiRequest("/api/companies/1", "PATCH", { body: { watch: true } }), context("1"));
+    expect(response.status).toBe(200);
+    expect(ingestMock.runAtsIngest).toHaveBeenCalledWith({ trigger: "manual", companyIds: [1] });
+  });
+
+  it("does not poll when watching is turned off or unchanged", async () => {
+    vi.clearAllMocks();
+    prismaMock.company.findUnique.mockResolvedValue({ id: 1, name: "Acme", watch: true });
+    prismaMock.company.update.mockResolvedValue({ id: 1, name: "Acme", watch: true });
+    await PATCH(apiRequest("/api/companies/1", "PATCH", { body: { watch: true } }), context("1"));
+    await PATCH(apiRequest("/api/companies/1", "PATCH", { body: { watch: false } }), context("1"));
+    expect(ingestMock.runAtsIngest).not.toHaveBeenCalled();
+  });
 });

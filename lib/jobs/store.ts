@@ -305,6 +305,45 @@ export async function upsertPosting(
   return { postingId: target.id, outcome: "merged" };
 }
 
+const TRIAGE_FIELDS = ["triage", "dismissReason", "snoozedUntil", "reviewedAt"] as const;
+
+/**
+ * Folds one posting into another that turned out to be the same job: its
+ * sightings move over, a review decision is kept when the target has none,
+ * a linked Kanban card follows, and the duplicate is deleted.
+ */
+export async function absorbPosting(targetId: number, duplicateId: number): Promise<void> {
+  if (targetId === duplicateId) return;
+  await prisma.$transaction(async (tx) => {
+    const [target, duplicate] = await Promise.all([
+      tx.jobPosting.findUnique({ where: { id: targetId }, include: { application: { select: { id: true } } } }),
+      tx.jobPosting.findUnique({ where: { id: duplicateId }, include: { application: { select: { id: true } } } }),
+    ]);
+    if (!target || !duplicate) return;
+
+    await tx.jobSighting.updateMany({ where: { postingId: duplicateId }, data: { postingId: targetId } });
+
+    const data: Record<string, unknown> = {
+      firstSeenAt: duplicate.firstSeenAt < target.firstSeenAt ? duplicate.firstSeenAt : target.firstSeenAt,
+      lastSeenAt: duplicate.lastSeenAt > target.lastSeenAt ? duplicate.lastSeenAt : target.lastSeenAt,
+      closedAt: null,
+    };
+    if (target.triage === "new" && duplicate.triage !== "new") {
+      for (const field of TRIAGE_FIELDS) data[field] = duplicate[field];
+    }
+    if (!target.companyId && duplicate.companyId) data.companyId = duplicate.companyId;
+
+    if (duplicate.application && !target.application) {
+      // job_posting_id is unique: unlink first, then point the card at the target.
+      await tx.jobApplication.update({ where: { id: duplicate.application.id }, data: { jobPostingId: null } });
+      await tx.jobApplication.update({ where: { id: duplicate.application.id }, data: { jobPostingId: targetId } });
+    }
+
+    await tx.jobPosting.update({ where: { id: targetId }, data });
+    await tx.jobPosting.delete({ where: { id: duplicateId } });
+  });
+}
+
 /** Re-applies the current search profiles to every open posting (after profiles change). */
 export async function refilterPostings(profiles?: ProfileRule[]): Promise<number> {
   const rules = profiles ?? (await loadProfiles());
