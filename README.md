@@ -299,6 +299,12 @@ This stops a page open in your browser from changing your data. Scripts and `cur
 header with any body, e.g. `curl -X PUT -H 'Content-Type: application/json' -d '{...}' http://localhost:3000/api/jobs/1`.
 The checks live in `lib/http/guard.ts`.
 
+Every request, pages and GET routes included, must also be addressed to `localhost`, `127.0.0.1` or `[::1]`
+(any port); any other `Host` gets 421. This blocks DNS rebinding, where a website points its own domain at
+127.0.0.1 to read the app's data. To open the app under another name, such as `mybox.lan` on your network,
+set `ALLOWED_HOSTS=mybox.lan` in `.env` (comma-separated; add `:port` to allow one port only). The check
+is in `proxy.ts` and `lib/http/host.ts`.
+
 ### Data Entries
 
 | Method | Endpoint | Description |
