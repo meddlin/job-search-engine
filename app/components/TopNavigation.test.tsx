@@ -36,6 +36,9 @@ describe("TopNavigation", () => {
       within(navigation).getByRole("link", { name: /Jobs/i }),
     ).toHaveAttribute("href", "/kanban");
     expect(
+      within(navigation).getByRole("link", { name: /Resume/i }),
+    ).toHaveAttribute("href", "/resume");
+    expect(
       within(navigation).getByRole("link", { name: /People/i }),
     ).toHaveAttribute("href", "/people");
     expect(
@@ -44,6 +47,17 @@ describe("TopNavigation", () => {
     expect(
       within(navigation).getByRole("link", { name: /Data/i }),
     ).toHaveAttribute("href", "/data");
+  });
+
+  it("marks the resume library as active on its page", () => {
+    navigationMock.pathname = "/resume";
+
+    render(<TopNavigation />);
+
+    expect(screen.getByRole("link", { name: /Resume/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   it("marks the current top-level page as active", () => {

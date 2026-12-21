@@ -58,6 +58,8 @@ export interface OllamaJsonRequest {
   schema: Record<string, unknown>;
   model?: string;
   timeoutMs?: number;
+  /** Context window in tokens (Ollama's `num_ctx`); raise it for long inputs. */
+  numCtx?: number;
   fetchImpl?: FetchLike;
 }
 
@@ -80,7 +82,7 @@ export async function ollamaChatJson<T>(request: OllamaJsonRequest): Promise<T> 
         stream: false,
         think: false,
         format: request.schema,
-        options: { temperature: 0 },
+        options: request.numCtx ? { temperature: 0, num_ctx: request.numCtx } : { temperature: 0 },
         messages: [
           { role: "system", content: request.system },
           { role: "user", content: request.prompt },
