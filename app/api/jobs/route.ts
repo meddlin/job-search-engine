@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
+import { readJsonBody, rejectCrossSite } from '@/lib/http/guard';
 import { prisma } from '@/lib/prisma';
 
 export async function GET() {
@@ -14,8 +16,11 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
-    const body = await request.json();
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
     const {
       companyName,
       positionTitle,
@@ -30,7 +35,7 @@ export async function POST(request: Request) {
       recruiterEmail,
       recruiterPhone,
       recruiterLinkedin,
-    } = body;
+    } = parsed.body as Prisma.JobApplicationUncheckedCreateInput;
 
     if (status && !['initiation', 'phone_screen', 'apply', 'interviewing', 'offer_accept', 'rejected'].includes(status)) {
       return NextResponse.json({ error: 'Invalid status' }, { status: 400 });

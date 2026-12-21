@@ -6,6 +6,7 @@ import {
   parseOsintScanInput,
   startTheHarvesterWorker,
 } from "@/lib/osint/theharvester";
+import { readJsonBody, rejectCrossSite } from "@/lib/http/guard";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -53,8 +54,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
-    const parsed = parseOsintScanInput(await request.json());
+    const json = await readJsonBody(request);
+    if (!json.ok) return json.response;
+    const parsed = parseOsintScanInput(json.body);
 
     if (!parsed.ok) {
       return NextResponse.json({ error: parsed.error }, { status: 400 });

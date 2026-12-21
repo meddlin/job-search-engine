@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
 
 import { GET, POST } from "./route";
 
@@ -98,6 +99,7 @@ describe("/api/osint/scans", () => {
     const response = await POST(
       new Request("http://localhost/api/osint/scans", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyName: "Acme",
           domain: "https://www.acme.com/careers",
@@ -142,6 +144,7 @@ describe("/api/osint/scans", () => {
     const response = await POST(
       new Request("http://localhost/api/osint/scans", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyName: "Acme",
           domain: "acme.com",
@@ -168,6 +171,7 @@ describe("/api/osint/scans", () => {
     const response = await POST(
       new Request("http://localhost/api/osint/scans", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ companyName: "Acme", domain: "not-a-domain" }),
       }),
     );
@@ -179,4 +183,18 @@ describe("/api/osint/scans", () => {
     expect(prismaMock.companyOsintScan.create).not.toHaveBeenCalled();
     expect(startTheHarvesterWorkerMock).not.toHaveBeenCalled();
   });
+});
+
+// A cross-site POST here would start a theHarvester scan against any domain.
+describeCrossSiteGuard({
+  method: "POST",
+  path: "/api/osint/scans",
+  send: POST,
+  body: { companyName: "Acme", domain: "acme.com", sources: ["crtsh"], limit: 100 },
+  arrange: () => {
+    prismaMock.companyOsintScan.create.mockResolvedValue({ id: 1, status: "queued" });
+    startTheHarvesterWorkerMock.mockResolvedValue(undefined);
+  },
+  effect: () => startTheHarvesterWorkerMock,
+  okStatus: 202,
 });

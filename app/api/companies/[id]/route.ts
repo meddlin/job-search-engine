@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { readJsonBody, rejectCrossSite } from "@/lib/http/guard";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -13,15 +14,14 @@ async function parseId(params: RouteContext["params"]): Promise<number | null> {
 }
 
 export async function PATCH(request: Request, { params }: RouteContext) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
     const id = await parseId(params);
     if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
-    let body: Record<string, unknown>;
-    try {
-      body = (await request.json()) as Record<string, unknown>;
-    } catch {
-      return NextResponse.json({ error: "Body must be JSON" }, { status: 400 });
-    }
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.body as Record<string, unknown>;
 
     const data: { watch?: boolean; name?: string } = {};
     if (body.watch !== undefined) {
@@ -46,7 +46,9 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 }
 
 /** Removes a company from the watch list. Its postings stay, unlinked. */
-export async function DELETE(_request: Request, { params }: RouteContext) {
+export async function DELETE(request: Request, { params }: RouteContext) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
     const id = await parseId(params);
     if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });

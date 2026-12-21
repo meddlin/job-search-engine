@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
 import { DELETE, GET, PUT } from "./route";
 
 const { prismaMock } = vi.hoisted(() => ({
@@ -74,6 +75,7 @@ describe("/api/people/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/people/1", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           firstName: person.firstName,
           lastName: person.lastName,
@@ -108,6 +110,7 @@ describe("/api/people/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/people/1", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ firstName: person.firstName }),
       }),
       context("1"),
@@ -125,6 +128,7 @@ describe("/api/people/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/people/1", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ firstName: " Janet ", lastName: person.lastName }),
       }),
       context("1"),
@@ -156,4 +160,26 @@ describe("/api/people/[id]", () => {
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: "Failed to delete person" });
   });
+});
+
+describeCrossSiteGuard({
+  method: "PUT",
+  path: "/api/people/1",
+  send: (request) => PUT(request, context("1")),
+  body: { firstName: "Jane", lastName: "Doe" },
+  arrange: () => {
+    prismaMock.person.findUnique.mockResolvedValue({ id: 1, firstName: "Jane", lastName: "Doe" });
+    prismaMock.person.update.mockResolvedValue({ id: 1, firstName: "Jane", lastName: "Doe" });
+  },
+  effect: () => prismaMock.person.update,
+  okStatus: 200,
+});
+
+describeCrossSiteGuard({
+  method: "DELETE",
+  path: "/api/people/1",
+  send: (request) => DELETE(request, context("1")),
+  arrange: () => prismaMock.person.delete.mockResolvedValue({ id: 1 }),
+  effect: () => prismaMock.person.delete,
+  okStatus: 200,
 });

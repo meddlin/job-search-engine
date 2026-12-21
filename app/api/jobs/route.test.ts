@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
 import { GET, POST } from "./route";
 
 const { prismaMock } = vi.hoisted(() => ({
@@ -58,6 +59,7 @@ describe("/api/jobs", () => {
     const response = await POST(
       new Request("http://localhost/api/jobs", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyName: job.companyName,
           positionTitle: job.positionTitle,
@@ -86,6 +88,7 @@ describe("/api/jobs", () => {
     const response = await POST(
       new Request("http://localhost/api/jobs", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyName: job.companyName,
           positionTitle: job.positionTitle,
@@ -107,6 +110,7 @@ describe("/api/jobs", () => {
     const response = await POST(
       new Request("http://localhost/api/jobs", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "waiting" }),
       }),
     );
@@ -120,6 +124,7 @@ describe("/api/jobs", () => {
     const response = await POST(
       new Request("http://localhost/api/jobs", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ remote: "sometimes" }),
       }),
     );
@@ -128,4 +133,14 @@ describe("/api/jobs", () => {
     await expect(response.json()).resolves.toEqual({ error: "Invalid remote value" });
     expect(prismaMock.jobApplication.create).not.toHaveBeenCalled();
   });
+});
+
+describeCrossSiteGuard({
+  method: "POST",
+  path: "/api/jobs",
+  send: POST,
+  body: { companyName: "Acme", positionTitle: "Engineer" },
+  arrange: () => prismaMock.jobApplication.create.mockResolvedValue({ id: 1 }),
+  effect: () => prismaMock.jobApplication.create,
+  okStatus: 201,
 });

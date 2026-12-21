@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
+import { readJsonBody, rejectCrossSite } from '@/lib/http/guard';
 import { prisma } from '@/lib/prisma';
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
     const { id } = await params;
     const jobId = parseInt(id, 10);
@@ -10,7 +14,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: 'Invalid ID' }, { status: 400 });
     }
 
-    const body = await request.json();
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.body as Prisma.JobApplicationUncheckedCreateInput;
 
     if (body.status && !['initiation', 'phone_screen', 'apply', 'interviewing', 'offer_accept', 'rejected'].includes(body.status)) {
       return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
@@ -55,6 +61,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
     const { id } = await params;
     const jobId = parseInt(id, 10);

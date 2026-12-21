@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
 import { DELETE, GET, PUT } from "./route";
 
 const { prismaMock } = vi.hoisted(() => ({
@@ -65,6 +66,7 @@ describe("/api/data/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/data/1", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: entry.name,
           companyInfo: entry.companyInfo,
@@ -92,6 +94,7 @@ describe("/api/data/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/data/1", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: entry.name }),
       }),
       context("1"),
@@ -121,4 +124,26 @@ describe("/api/data/[id]", () => {
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: "Failed to delete data entry" });
   });
+});
+
+describeCrossSiteGuard({
+  method: "PUT",
+  path: "/api/data/1",
+  send: (request) => PUT(request, context("1")),
+  body: { name: "Jane Doe", companyInfo: "Acme", url: "https://acme.example", industry: "Software" },
+  arrange: () => {
+    prismaMock.dataEntry.findUnique.mockResolvedValue({ id: 1 });
+    prismaMock.dataEntry.update.mockResolvedValue({ id: 1 });
+  },
+  effect: () => prismaMock.dataEntry.update,
+  okStatus: 200,
+});
+
+describeCrossSiteGuard({
+  method: "DELETE",
+  path: "/api/data/1",
+  send: (request) => DELETE(request, context("1")),
+  arrange: () => prismaMock.dataEntry.delete.mockResolvedValue({ id: 1 }),
+  effect: () => prismaMock.dataEntry.delete,
+  okStatus: 200,
 });

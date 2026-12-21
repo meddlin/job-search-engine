@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
 import { DELETE, PUT } from "./route";
 
 const { prismaMock } = vi.hoisted(() => ({
@@ -47,6 +48,7 @@ describe("/api/jobs/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/jobs/1", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "interviewing" }),
       }),
       context("1"),
@@ -81,6 +83,7 @@ describe("/api/jobs/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/jobs/1", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "rejected" }),
       }),
       context("1"),
@@ -100,6 +103,7 @@ describe("/api/jobs/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/jobs/not-a-number", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "interviewing" }),
       }),
       context("abc"),
@@ -116,6 +120,7 @@ describe("/api/jobs/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/jobs/999", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "interviewing" }),
       }),
       context("999"),
@@ -129,6 +134,7 @@ describe("/api/jobs/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/jobs/1", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "waiting" }),
       }),
       context("1"),
@@ -143,6 +149,7 @@ describe("/api/jobs/[id]", () => {
     const response = await PUT(
       new Request("http://localhost/api/jobs/1", {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ remote: "sometimes" }),
       }),
       context("1"),
@@ -172,4 +179,26 @@ describe("/api/jobs/[id]", () => {
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: "Failed to delete job application" });
   });
+});
+
+describeCrossSiteGuard({
+  method: "PUT",
+  path: "/api/jobs/1",
+  send: (request) => PUT(request, context("1")),
+  body: { status: "interviewing" },
+  arrange: () => {
+    prismaMock.jobApplication.findUnique.mockResolvedValue({ id: 1, status: "initiation" });
+    prismaMock.jobApplication.update.mockResolvedValue({ id: 1, status: "interviewing" });
+  },
+  effect: () => prismaMock.jobApplication.update,
+  okStatus: 200,
+});
+
+describeCrossSiteGuard({
+  method: "DELETE",
+  path: "/api/jobs/1",
+  send: (request) => DELETE(request, context("1")),
+  arrange: () => prismaMock.jobApplication.delete.mockResolvedValue({ id: 1 }),
+  effect: () => prismaMock.jobApplication.delete,
+  okStatus: 200,
 });

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { readJsonBody, rejectCrossSite } from "@/lib/http/guard";
 import { applyTriage, getPostingDetail, parseTriageAction } from "@/lib/jobs/review";
 
 export const runtime = "nodejs";
@@ -26,17 +27,15 @@ export async function GET(_request: Request, { params }: RouteContext) {
 }
 
 export async function PATCH(request: Request, { params }: RouteContext) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
     const id = await parseId(params);
     if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Body must be JSON" }, { status: 400 });
-    }
-    const triage = parseTriageAction(body);
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const triage = parseTriageAction(parsed.body);
     if ("error" in triage) return NextResponse.json({ error: triage.error }, { status: 400 });
 
     const result = await applyTriage(id, triage);

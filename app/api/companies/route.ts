@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 
+import { readJsonBody, rejectCrossSite } from "@/lib/http/guard";
 import { prisma } from "@/lib/prisma";
 import { detectBoardFromUrl, getAtsAdapter, isAtsVendor, isValidSlug } from "@/lib/jobs/ats";
 import { checkBoard, runAtsIngest } from "@/lib/jobs/ingest/atsBoards";
@@ -27,13 +28,12 @@ export async function GET() {
  * The board is checked with one request before it is saved.
  */
 export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
-    let body: Record<string, unknown>;
-    try {
-      body = (await request.json()) as Record<string, unknown>;
-    } catch {
-      return NextResponse.json({ error: "Body must be JSON" }, { status: 400 });
-    }
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.body as Record<string, unknown>;
 
     let vendor: string | null = null;
     let slug: string | null = null;

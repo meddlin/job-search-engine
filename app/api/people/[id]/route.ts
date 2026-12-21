@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readJsonBody, rejectCrossSite } from '@/lib/http/guard';
 import { prisma } from '@/lib/prisma';
 import { parsePersonUpdateInput, PersonInputError } from '@/lib/people';
 
@@ -33,6 +34,8 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
     const { id } = await params;
     const personId = parseInt(id, 10);
@@ -41,8 +44,9 @@ export async function PUT(
       return NextResponse.json({ error: 'Invalid ID' }, { status: 400 });
     }
 
-    const body = await request.json();
-    const data = parsePersonUpdateInput(body);
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const data = parsePersonUpdateInput(parsed.body);
 
     const existing = await prisma.person.findUnique({
       where: { id: personId },
@@ -72,6 +76,8 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
     const { id } = await params;
     const personId = parseInt(id, 10);

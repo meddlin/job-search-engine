@@ -293,6 +293,12 @@ updated_at | TIMESTAMP | Last update timestamp |
 
 ## API Endpoints
 
+The app has no login, so routes that change data (POST, PUT, PATCH, DELETE) refuse requests from other
+websites with 403, and read only JSON bodies sent with `Content-Type: application/json` (415 otherwise).
+This stops a page open in your browser from changing your data. Scripts and `curl` still work; send that
+header with any body, e.g. `curl -X PUT -H 'Content-Type: application/json' -d '{...}' http://localhost:3000/api/jobs/1`.
+The checks live in `lib/http/guard.ts`.
+
 ### Data Entries
 
 | Method | Endpoint | Description |

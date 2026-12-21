@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
+import { readJsonBody, rejectCrossSite } from '@/lib/http/guard';
 import { prisma } from '@/lib/prisma';
 
 export async function GET() {
@@ -14,9 +16,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
-    const body = await request.json();
-    const { name, companyInfo, url, industry } = body;
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return parsed.response;
+    const { name, companyInfo, url, industry } = parsed.body as Partial<Prisma.DataEntryCreateInput>;
 
     if (!name || !companyInfo || !url || !industry) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });

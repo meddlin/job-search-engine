@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { rejectCrossSite } from '@/lib/http/guard';
 import { prisma } from '@/lib/prisma';
 
 async function resetDatabase() {
@@ -44,7 +45,9 @@ async function resetDatabase() {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   try {
     await resetDatabase();
     return NextResponse.json({ success: true, message: 'Database reset and seeded successfully' });

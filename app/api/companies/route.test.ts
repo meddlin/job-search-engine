@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeCrossSiteGuard } from "@/lib/http/guard.testing";
 
 const { prismaMock, ingestMock } = vi.hoisted(() => ({
   prismaMock: {
@@ -73,4 +74,19 @@ describe("/api/companies", () => {
     expect((await POST(post({ vendor: "lever", slug: "../etc" }))).status).toBe(400);
     expect((await POST(post({ vendor: "workday", slug: "acme" }))).status).toBe(400);
   });
+});
+
+describeCrossSiteGuard({
+  method: "POST",
+  path: "/api/companies",
+  send: POST,
+  body: { url: "https://jobs.lever.co/acme" },
+  arrange: () => {
+    prismaMock.company.findUnique.mockResolvedValue(null);
+    ingestMock.checkBoard.mockResolvedValue({ ok: true, status: 200, jobCount: 3, companyName: "Acme", sampleTitles: [] });
+    prismaMock.company.create.mockResolvedValue({ id: 4, name: "Acme" });
+    ingestMock.runAtsIngest.mockResolvedValue(undefined);
+  },
+  effect: () => prismaMock.company.create,
+  okStatus: 201,
 });
