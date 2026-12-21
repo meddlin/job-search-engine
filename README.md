@@ -188,6 +188,18 @@ Postings come only from sources whose terms allow automated access:
 - **Your job-alert emails.** LinkedIn, Indeed, Dice, Built In and other boards are reached only
   through the alert emails they send you, read from Gmail with a read-only token by a local script.
   The boards themselves are never contacted. Setup: [docs/gmail-setup.md](docs/gmail-setup.md).
+- **Full details for alert jobs.** An alert email carries only a title, company and location. The
+  alert resolver looks for the employer's own job board by trying a few likely board names (from the
+  company name) on Greenhouse, Lever, Ashby, Workable and Gem, the vendors whose documented APIs
+  answer an unknown name with a plain 404. A board counts only if it lists one of the alerted
+  titles; the alert job is then merged with the employer's posting, which brings the full
+  description, salary and apply link. Each run makes at most 60 requests
+  (`JOB_RESOLVER_MAX_REQUESTS`), and a company with no board found is retried after 30 days.
+  Boards found this way are suggested on the Sources page: until you watch one, only your alerted
+  jobs are read from it.
+
+To add many companies at once (for example a list of security-hiring companies), use **Paste several
+links** on the Sources page: up to 25 board links, each checked with one request before it is saved.
 
 Apply the schema, then try it:
 
@@ -203,12 +215,13 @@ npm run jobs:ingest
 npm run jobs:ingest -- --source gmail --dry-run
 ```
 
-`jobs:ingest` options: `--source all|ats|gmail`, `--dry-run` (Gmail only: parse and print, write
+`jobs:ingest` options: `--source all|ats|gmail|resolve`, `--dry-run` (Gmail only: parse and print, write
 nothing), `--lookback-days N`, `--company <id>`, and `--refilter` (re-apply the search profiles to
 stored postings).
 
 Run it on a schedule with the worker. It checks every minute and runs the employer boards every 6
-hours and Gmail every hour (`JOB_ATS_INTERVAL_MINUTES`, `JOB_GMAIL_INTERVAL_MINUTES`). State is kept
+hours, and Gmail and then the alert resolver every hour (`JOB_ATS_INTERVAL_MINUTES`,
+`JOB_GMAIL_INTERVAL_MINUTES`, `JOB_RESOLVER_INTERVAL_MINUTES`). State is kept
 in the `source_runs` table, so a restart or a laptop waking from sleep catches up.
 
 ```bash
