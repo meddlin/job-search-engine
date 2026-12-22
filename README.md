@@ -241,8 +241,8 @@ No hosted LLM API is used.
 
 The **Resume** page (`/resume`) stores your old resumes and turns them into an **experience bank**:
 every bullet you have written becomes its own row with a stable ID, a status, and a link back to
-the resume (or resumes) it came from. Later milestones score jobs against the bank and tailor a
-truthful resume per job; only bullets you approve will be eligible.
+the resume (or resumes) it came from. Tailored resumes are built from it (see
+[Tailored Resumes](#tailored-resumes)); only bullets you approve are eligible.
 
 1. **Upload** a PDF or Word (`.docx`) file, up to 5 MB. The type is read from the file's bytes, not
    its name. The original is stored in Postgres (`resume_documents`) and can be downloaded again.
@@ -276,6 +276,74 @@ The tables come from `npx prisma db push`, or from
 ```bash
 docker exec job-search-postgres psql -U jobsearch -d jobsearch -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
 ```
+
+### Tailored Resumes
+
+From a Kanban card that came from the review inbox, **Tailor resume** opens `/tailor/<postingId>`:
+a resume for that one job, built only from bullets you approved in the bank, reviewed by you, and
+exported as PDF and DOCX. Nothing is ever submitted anywhere; you download the files.
+
+1. **Requirements.** The posting's description first goes through the posting guard
+   (`lib/llm/postingGuard.ts`), which removes zero-width and bidi characters, instruction-shaped
+   lines ("ignore previous instructions…") and look-alike words. Your local Ollama model then lists
+   the requirements, but only by copying spans: a span that isn't an exact substring of the
+   description is dropped. Whether an item is required, preferred or a responsibility comes from the
+   posting's own wording ("must", "nice to have") or headings when it has them; otherwise it is marked
+   `inferred` and weighted lower. With Ollama off, list items under recognizable headings are used.
+2. **Candidates and scores.** Approved bullets on the chosen track (SWE or AppSec; untagged bullets
+   count for both) are found by skill tags, then Postgres full-text search, then trigram similarity.
+   The model returns relevance scores only; its reply has no text field to rewrite anything with.
+3. **Selection** is code: required items first, then preferred, then responsibilities, with per-role
+   caps (6, 5, 4, 3, then 2), a one-page line budget, and a recency weight.
+4. **Rewording.** The model rewords the selected bullets through a schema with no fields for
+   employer, title, dates, location or education (those come from the database). Each bullet cites
+   its `sourceBulletIds`; allowed operations are verbatim, reword, reorder or a merge of two bullets
+   of the same role, and only job terms your bullets already show may be used.
+5. **Verifier** (`lib/resume/tailor/verify.ts`, deterministic, fails closed). A bullet fails on a
+   citation that doesn't exist, isn't approved or belongs to another role; any number, %, $ amount or
+   unit not in its sources; any tool, skill, acronym or capitalized name not in its sources or their
+   tags; verb inflation (used → built, contributed → led); new scope words ("team of", "org-wide");
+   or wording drift (under 45% of its trigrams from the sources). A failing bullet goes back to the
+   model once with the specific violations; if it fails again, the source text is used verbatim. The
+   verb and scope lists and the threshold are in `config/tailor-rules.json`; edit them freely.
+6. **Review.** Each bullet shows a word diff against its source. Accept, reject (back to the source
+   text) or edit it; your edit runs through the same verifier and isn't saved if it fails. The
+   coverage report beside it marks every requirement **covered**, **injectable** (your bank proves it
+   but the draft doesn't use it; add that bullet with one click) or **gap**. Gaps are never filled
+   for you: if a gap is true, add a bullet to your bank and tailor again.
+7. **Approve and export.** Approving re-verifies every bullet and freezes a snapshot. PDF (Typst)
+   and DOCX (`docx`) are made from that snapshot only. Each file's text is extracted back (`unpdf`,
+   `mammoth`) and must contain every word in order, start with your name, have your email and phone
+   in the body, and have no icon glyphs; otherwise it isn't saved. Saved files are linked from the
+   Kanban card and download as attachments.
+
+The PDF needs the Typst CLI (0.14 or later; 0.15.x recommended) on `PATH`, or `TYPST_BIN`:
+
+```bash
+brew install typst
+```
+
+The `Dockerfile` installs the pinned, checksummed static build. Typst gets the resume only as a
+JSON file read with `json()`; no resume text is ever written into Typst markup.
+
+**Polishing with Claude Code (no API).** For a final wording pass on your Claude subscription:
+
+```bash
+npm run resume:bundle -- --posting <postingId>
+```
+
+This writes `.secrets/tailoring/<postingId>/` (gitignored): the guarded description, requirements,
+coverage, the selected bullets with their IDs, the current draft (`draft.json`) and `RULES.md` with
+the no-fabrication rules and the draft format. Open that folder in Claude Code, edit `draft.json`,
+then read it back as a new draft for review, through the same verifier:
+
+```bash
+npm run resume:import-draft -- --posting <postingId>
+```
+
+The tables come from `npx prisma db push` or
+`prisma/migrations/20261221120000_add_tailored_resumes/migration.sql`; the migration also adds the
+CHECK constraint that every tailored bullet cites at least one bank bullet.
 
 ### Security Scanning
 

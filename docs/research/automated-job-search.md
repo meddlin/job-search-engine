@@ -9,7 +9,7 @@
 | M1 | Resolve job-alert postings to employer ATS boards | Separate branch |
 | M2 | Resume library and experience bank (§5.1–5.2) | **Built:** `/resume` page, `lib/resume/` |
 | M3 | Fit scoring of postings against the bank | Planned |
-| M4 | Tailored, verified resume per job (§5.3–5.4) | Planned |
+| M4 | Tailored, verified resume per job (§5.3–5.4) | **Built:** `/tailor/[postingId]`, `lib/resume/tailor/` |
 | M5 | More ATS adapters | Separate branch |
 
 **Ground rules set for this work:**
@@ -44,6 +44,7 @@ Built so far, covering Phases 0–1 of §8 plus the Gmail part of Phase 2:
 - **Review:** the `/review` inbox with keyboard triage, and the `/sources` page.
 - **More ATS adapters (M5, part):** Workable, Recruitee, Gem, Pinpoint, Teamtailor (RSS) and Personio (XML).
 - **Alert resolver (M1):** for companies seen only in alert emails, likely board names are probed on the vendors that 404 unknown boards (Greenhouse, Lever, Ashby, Workable, Gem). A board is accepted only when it lists an alerted title, and the alert job is merged with the employer posting. Results are cached in `company_resolutions` (misses retried after 30 days), runs are capped at 60 requests, boards found are suggested on `/sources`, and links can be pasted in bulk.
+- **Tailored resumes (M4):** posting guard → requirement spans checked as exact substrings → candidates by skill tag, full-text search and trigram → Ollama relevance scores (scores only) → selection in code (required-first, per-role caps, page budget, recency) → Ollama rewording through a schema with no employer/title/date/location/education fields → the deterministic verifier (citations, numbers, tools and skills, JD terms, verb inflation, scope words, drift; one retry, then verbatim) → coverage report (covered/injectable/gap; gaps never filled) → word-diff review with accept/reject/edit (edits re-verified) → frozen snapshot → Typst PDF and `docx` DOCX, each kept only if its extracted text passes the round-trip gate. A Claude Code "polish bundle" (`npm run resume:bundle` / `resume:import-draft`) gives an interactive final pass on your subscription through the same verifier. Not built: the anachronism check (it needs a first-available year per skill), the optional LLM citation pass (§4.2 step 7), and a summary paragraph.
 - **Resume library (M2):** upload PDF/DOCX → isolated text extraction → local-model structuring → deterministic verbatim and date checks → review screen → experience bank with approve/retire, SWE/AppSec tracks, metric notes, `pg_trgm` duplicate merging and alias-table skill tags. See the README's "Resume Library" section.
 
 ### Where Ollama fits
@@ -55,8 +56,9 @@ Built so far, covering Phases 0–1 of §8 plus the Gmail part of Phase 2:
 | Fit screening of filtered postings | 3 | Structured fit score, "why it fits" and "gaps" against your experience bank | Requirements must be exact JD substrings; the score is advisory only |
 | Importing old resumes | **Built** | Structure extracted text into roles and bullets; your PII never leaves the machine | Bullets must be near-verbatim substrings of the source text (pg_trgm ≥ 0.75); facts not in the text are flagged or blanked; nothing is saved until you approve |
 | Semantic dedup and bullet retrieval | 3–4 | `nomic-embed-text` embeddings (pgvector optional) | Used for ranking only |
-| JD requirement extraction | 4 | Split into required, preferred and responsibilities | Exact-substring span check (§5.3) |
-| Tailored resume rewording | 4 | Rephrase selected bullets | The full §5.3 verifier; or do the final pass interactively in Claude Code on your subscription |
+| JD requirement extraction | **Built** | Split into required, preferred and responsibilities, as spans copied from the guarded description | Exact-substring span check; kind and weight from the posting's own wording or headings, else `inferred`; heading-based fallback when Ollama is off |
+| Bullet relevance for tailoring | **Built** | Score retrieved bullets 0–10 against requirement IDs; the reply has no text field | Unknown IDs dropped; selection, caps and budget are code; coverage proofs are tied to bullet IDs |
+| Tailored resume rewording | **Built** | Rephrase selected bullets with `sourceBulletIds`; no employer/title/date/location/education fields | The full §5.3 verifier, one retry with the violations, then the source verbatim; your edits re-verified; or the interactive Claude Code polish bundle through the same verifier |
 
 Filtering, dedup, parsing structured APIs and every verification gate stay deterministic. Neither model is needed for them.
 

@@ -1,0 +1,155 @@
+{
+  "$comment": "Rules for the tailored-resume verifier (lib/resume/tailor/verify.ts). Edit freely; the app reloads this file on every tailoring run. A tailored bullet fails when it uses a `to` word its source bullets don't contain, in a group whose `from` words the sources do contain (\"*\" means always). Scope phrases fail when the sources don't contain them. minSimilarity is the share of a tailored bullet's trigrams that must come from its sources (Resume-Matcher uses 0.45).",
+  "minSimilarity": 0.45,
+  "verbInflation": [
+    {
+      "from": [
+        "used",
+        "utilized",
+        "leveraged",
+        "worked with",
+        "familiar with",
+        "exposure to",
+        "experience with"
+      ],
+      "to": [
+        "built",
+        "created",
+        "developed",
+        "engineered",
+        "architected",
+        "designed",
+        "authored",
+        "wrote",
+        "implemented",
+        "invented"
+      ]
+    },
+    {
+      "from": [
+        "contributed",
+        "helped",
+        "assisted",
+        "participated",
+        "supported",
+        "collaborated",
+        "was part of",
+        "worked on",
+        "involved in"
+      ],
+      "to": [
+        "led",
+        "owned",
+        "drove",
+        "spearheaded",
+        "headed",
+        "directed",
+        "managed",
+        "championed",
+        "orchestrated",
+        "oversaw"
+      ]
+    },
+    {
+      "from": [
+        "maintained",
+        "updated",
+        "fixed",
+        "patched",
+        "operated",
+        "monitored"
+      ],
+      "to": [
+        "architected",
+        "designed",
+        "built",
+        "created",
+        "rebuilt",
+        "re-architected",
+        "launched"
+      ]
+    },
+    {
+      "from": [
+        "reviewed",
+        "tested",
+        "evaluated",
+        "assessed",
+        "analyzed",
+        "triaged"
+      ],
+      "to": [
+        "designed",
+        "built",
+        "authored",
+        "created",
+        "remediated"
+      ]
+    },
+    {
+      "from": [
+        "tracked",
+        "monitored",
+        "reviewed",
+        "reported",
+        "flagged",
+        "escalated"
+      ],
+      "to": [
+        "ensured",
+        "guaranteed",
+        "resolved",
+        "eliminated",
+        "remediated",
+        "fixed"
+      ]
+    },
+    {
+      "from": [
+        "*"
+      ],
+      "to": [
+        "led",
+        "leading",
+        "owned",
+        "spearheaded",
+        "headed",
+        "directed",
+        "managed",
+        "founded",
+        "co-founded",
+        "pioneered",
+        "invented",
+        "mentored",
+        "supervised"
+      ]
+    }
+  ],
+  "scopePhrases": [
+    "team of",
+    "teams of",
+    "org-wide",
+    "organization-wide",
+    "organisation-wide",
+    "company-wide",
+    "enterprise-wide",
+    "department-wide",
+    "across the company",
+    "across the organization",
+    "across the org",
+    "entire company",
+    "entire organization",
+    "fortune 500",
+    "fortune 100",
+    "global",
+    "worldwide",
+    "industry-leading",
+    "world-class",
+    "direct reports",
+    "c-suite",
+    "executive",
+    "headcount",
+    "millions of users",
+    "billions"
+  ]
+}

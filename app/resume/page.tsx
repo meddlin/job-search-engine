@@ -1,4 +1,5 @@
 import ResumeLibrary from "../components/resume/ResumeLibrary";
+import TailoredResumeList from "../components/tailor/TailoredResumeList";
 
 export default function ResumePage() {
   return (
@@ -13,6 +14,7 @@ export default function ResumePage() {
           </p>
         </div>
         <ResumeLibrary />
+        <TailoredResumeList />
       </div>
     </main>
   );
