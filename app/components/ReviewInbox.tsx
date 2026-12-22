@@ -339,6 +339,12 @@ export default function ReviewInbox() {
       if (lastAction.kind === "label") await sendLabel(lastAction.ids, null);
       else await patch(lastAction.ids, { action: "restore" });
       setLastAction(null);
+      // A detail fetched while the action was in flight shows its outcome; read it again.
+      setDetails((previous) => {
+        const next = { ...previous };
+        for (const id of lastAction.ids) delete next[id];
+        return next;
+      });
       await load();
     } catch (undoError) {
       setError(undoError instanceof Error ? undoError.message : "Undo failed");
@@ -608,8 +614,12 @@ export default function ReviewInbox() {
                       <Badge className="text-[11px]">Shortlisted</Badge>
                     ) : null}
                     {fit?.dealbreaker ? (
-                      <Badge variant="outline" className="max-w-56 truncate border-amber-300 bg-amber-50 text-[11px] text-amber-900" title={fit.dealbreaker}>
-                        ⚠ {fit.dealbreaker}
+                      <Badge
+                        variant="outline"
+                        className="max-w-64 justify-start border-amber-300 bg-amber-50 text-[11px] text-amber-900"
+                        title={fit.dealbreaker}
+                      >
+                        <span className="truncate">⚠ {fit.dealbreaker}</span>
                       </Badge>
                     ) : null}
                   </div>

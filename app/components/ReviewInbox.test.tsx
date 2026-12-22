@@ -79,6 +79,7 @@ let postings: ReviewListItem[];
 let labelQueue: ReviewListItem[];
 const patches: Array<{ id: number; body: Record<string, unknown> }> = [];
 const labels: Array<{ id: number; method: string; body: Record<string, unknown> | null }> = [];
+const labeled = new Map<number, { label: unknown; reason: unknown }>();
 
 function json(body: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
@@ -87,6 +88,7 @@ function json(body: unknown, status = 200) {
 beforeEach(() => {
   patches.length = 0;
   labels.length = 0;
+  labeled.clear();
   window.localStorage.clear();
   postings = [
     item(1, "Senior Application Security Engineer"),
@@ -100,13 +102,16 @@ beforeEach(() => {
     if (labelMatch) {
       const id = Number(labelMatch[1]);
       labels.push({ id, method: String(init?.method), body: init?.body ? JSON.parse(String(init.body)) : null });
-      if (init?.method === "PUT") labelQueue = labelQueue.filter((posting) => posting.id !== id);
+      if (init?.method === "PUT") {
+        const body = JSON.parse(String(init.body));
+        labeled.set(id, { label: body.label, reason: body.reason ?? null });
+      } else labeled.delete(id);
       return json({ postingId: id });
     }
     if (url.startsWith("/api/postings?view=label")) {
       return json({
-        postings: labelQueue,
-        counts: { new: postings.length, shortlisted: 0, dismissed: 0, label: labelQueue.length, labeled: 5 },
+        postings: labelQueue.filter((posting) => !labeled.has(posting.id)),
+        counts: { new: postings.length, shortlisted: 0, dismissed: 0, label: labelQueue.length - labeled.size, labeled: 5 },
         profiles: [],
       });
     }
@@ -133,6 +138,7 @@ beforeEach(() => {
       return json({
         ...found,
         fit: found?.fit ? fitDetail(found.fit) : undefined,
+        evalLabel: found ? (labeled.get(found.id) ?? null) : null,
         descriptionHtml: "<p>Own the AppSec program.</p>",
         applyUrl: null,
         company: null,
@@ -270,6 +276,10 @@ describe("ReviewInbox", () => {
       await user.keyboard("u");
     });
     await waitFor(() => expect(labels.at(-1)).toEqual({ id: 11, method: "DELETE", body: null }));
+    // The undone posting is back, and its detail no longer claims a label.
+    expect(await screen.findByRole("option", { name: /Security Architect/ })).toHaveAttribute("aria-selected", "true");
+    await screen.findByText("Own the AppSec program.");
+    expect(screen.queryByText(/Labeled for evaluation/)).not.toBeInTheDocument();
     expect(patches).toEqual([]);
   });
 });
