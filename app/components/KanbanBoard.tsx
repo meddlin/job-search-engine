@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
 interface JobApplication {
@@ -18,8 +19,18 @@ interface JobApplication {
   recruiterEmail: string | null;
   recruiterPhone: string | null;
   recruiterLinkedin: string | null;
+  /** Set when the card came from a posting in the review inbox. */
+  jobPostingId?: number | null;
   dateAdded: Date | string;
   updatedAt: Date | string;
+}
+
+/** The newest tailored resume for a card's posting (from /api/tailored-resumes). */
+interface TailoredSummary {
+  id: number;
+  postingId: number;
+  status: string;
+  exports: Array<{ id: number; format: 'pdf' | 'docx' }>;
 }
 
 type StatusType = string;
@@ -36,6 +47,7 @@ const COLUMNS: { id: StatusType; label: string }[] = [
 
 export default function KanbanBoard() {
   const [jobs, setJobs] = useState<JobApplication[]>([]);
+  const [tailored, setTailored] = useState<Record<number, TailoredSummary>>({});
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobApplication | null>(null);
@@ -59,12 +71,26 @@ export default function KanbanBoard() {
     try {
       const response = await fetch('/api/jobs');
       if (!response.ok) throw new Error('Failed to fetch jobs');
-      const data = await response.json();
+      const data: JobApplication[] = await response.json();
       setJobs(data);
+      void fetchTailored(data);
     } catch (error) {
       console.error('Error fetching jobs:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchTailored = async (list: JobApplication[]) => {
+    const postingIds = list.map((job) => job.jobPostingId).filter((id): id is number => typeof id === 'number');
+    if (postingIds.length === 0) return;
+    try {
+      const response = await fetch(`/api/tailored-resumes?postingIds=${postingIds.join(',')}`);
+      if (!response.ok) throw new Error('Failed to fetch tailored resumes');
+      const body: { resumes: TailoredSummary[] } = await response.json();
+      setTailored(Object.fromEntries(body.resumes.map((resume) => [resume.postingId, resume])));
+    } catch (error) {
+      console.error('Error fetching tailored resumes:', error);
     }
   };
 
@@ -289,6 +315,26 @@ export default function KanbanBoard() {
                               <p className="text-sm text-zinc-400 mb-1">{job.companyName || 'Unknown Company'}</p>
                               {job.recruiterName && (
                                 <p className="text-xs text-zinc-500">Recruiter: {job.recruiterName}</p>
+                              )}
+                              {typeof job.jobPostingId === 'number' && (
+                                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                                  <Link
+                                    href={`/tailor/${job.jobPostingId}`}
+                                    className="rounded bg-zinc-700 px-2 py-1 text-zinc-100 hover:bg-zinc-600"
+                                  >
+                                    {tailored[job.jobPostingId] ? 'Tailored resume' : 'Tailor resume'}
+                                  </Link>
+                                  {tailored[job.jobPostingId]?.exports.map((file) => (
+                                    <a
+                                      key={file.id}
+                                      href={`/api/resume-exports/${file.id}`}
+                                      download
+                                      className="text-zinc-300 underline hover:text-zinc-100"
+                                    >
+                                      {file.format.toUpperCase()}
+                                    </a>
+                                  ))}
+                                </div>
                               )}
                             </div>
                           )}

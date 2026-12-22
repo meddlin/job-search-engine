@@ -25,6 +25,7 @@ model JobApplication {
   jobPosting        JobPosting? @relation(fields: [jobPostingId], references: [id], onDelete: SetNull)
   dateAdded         DateTime    @default(now()) @map("date_added") @db.Timestamp(6)
   updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamp(6)
+  tailoredResumes   TailoredResume[]
 
   @@map("job_applications")
 }
@@ -228,6 +229,8 @@ model JobPosting {
   reviewedAt      DateTime?       @map("reviewed_at") @db.Timestamp(6)
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamp(6)
+  requirements    JobRequirement[]
+  tailoredResumes TailoredResume[]
   sightings       JobSighting[]
   application     JobApplication?
 
@@ -473,4 +476,149 @@ model Certification {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
 
   @@map("certifications")
+}
+
+// ---------------------------------------------------------------------------
+// Tailored resumes (M4; docs/research/automated-job-search.md §5.3-5.4)
+// ---------------------------------------------------------------------------
+
+enum RequirementKind {
+  required
+  preferred
+  responsibility
+}
+
+/// Where a requirement's weight comes from. Only the first two are read from the posting itself.
+enum RequirementWeightSource {
+  /// The requirement's own words say so ("required", "must", "nice to have").
+  jd_wording
+  /// It sits under a heading such as "Requirements" or "Nice to have".
+  jd_structure
+  /// Neither; the model's classification. Never weighted as highly.
+  inferred
+}
+
+enum TailoredResumeStatus {
+  /// Being reviewed: some bullets have no decision yet.
+  draft
+  /// Every bullet has a decision and passes the verifier.
+  verified
+  /// You approved it; the snapshot is frozen.
+  approved
+  /// At least one file passed the round-trip check.
+  exported
+}
+
+enum TailorOperation {
+  verbatim
+  reword
+  merge
+  reorder_only
+}
+
+enum TailoredBulletDecision {
+  pending
+  accepted
+  rejected
+  edited
+}
+
+enum ResumeExportFormat {
+  pdf
+  docx
+}
+
+/// One requirement of a posting. `sourceSpan` is an exact substring of the (guarded) description.
+model JobRequirement {
+  id            Int                     @id @default(autoincrement())
+  postingId     Int                     @map("posting_id")
+  posting       JobPosting              @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  kind          RequirementKind
+  text          String                  @db.Text
+  sourceSpan    String                  @map("source_span") @db.Text
+  weightSource  RequirementWeightSource @map("weight_source")
+  /// Canonical skill names (through the alias table) or terms found in the span.
+  skills        String[]                @default([])
+  position      Int                     @default(0)
+  /// The Ollama model, or "heuristic" when the deterministic fallback extracted it.
+  extractor     String                  @db.VarChar(100)
+  promptVersion String                  @map("prompt_version") @db.VarChar(50)
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([postingId])
+  @@map("job_requirements")
+}
+
+/// A resume tailored to one posting from approved bank bullets.
+model TailoredResume {
+  id            Int                  @id @default(autoincrement())
+  postingId     Int                  @map("posting_id")
+  posting       JobPosting           @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  applicationId Int?                 @map("application_id")
+  application   JobApplication?      @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  track         ResumeTrack
+  status        TailoredResumeStatus @default(draft)
+  /// The Ollama model, "claude-code" for an imported polish bundle, or "none" when nothing was reworded.
+  model         String               @db.VarChar(100)
+  promptVersion String               @map("prompt_version") @db.VarChar(50)
+  /// Selection details and the coverage report, recomputed as bullets change.
+  selection     Json?
+  coverage      Json?
+  /// Frozen when you approve: the only input to exports.
+  snapshot      Json?
+  approvedAt    DateTime?            @map("approved_at") @db.Timestamp(6)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamp(6)
+  bullets       TailoredBullet[]
+  exports       ResumeExport[]
+
+  @@index([postingId])
+  @@index([applicationId])
+  @@map("tailored_resumes")
+}
+
+/// One bullet of a tailored resume. It always cites at least one bank bullet (CHECK constraint).
+/// No foreign keys to roles or bullets: the frozen snapshot outlives later bank edits.
+model TailoredBullet {
+  id               Int                    @id @default(autoincrement())
+  tailoredResumeId Int                    @map("tailored_resume_id")
+  tailoredResume   TailoredResume         @relation(fields: [tailoredResumeId], references: [id], onDelete: Cascade)
+  roleId           Int                    @map("role_id")
+  position         Int
+  /// The text that will be rendered, following your decision.
+  text             String                 @db.Text
+  /// What the model (or an imported draft) proposed, after its one retry.
+  proposedText     String                 @map("proposed_text") @db.Text
+  /// The cited bank bullets' text when the draft was made, for the diff.
+  sourceText       String                 @map("source_text") @db.Text
+  sourceBulletIds  Int[]                  @map("source_bullet_ids")
+  operation        TailorOperation
+  /// The verifier's result for `text`: violations, similarity, attempts, fallback.
+  verification     Json
+  userEdited       Boolean                @default(false) @map("user_edited")
+  decision         TailoredBulletDecision @default(pending)
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@index([tailoredResumeId])
+  @@map("tailored_bullets")
+}
+
+/// A rendered file, made only from an approved snapshot and kept only if it passed the round-trip check.
+model ResumeExport {
+  id               Int                @id @default(autoincrement())
+  tailoredResumeId Int                @map("tailored_resume_id")
+  tailoredResume   TailoredResume     @relation(fields: [tailoredResumeId], references: [id], onDelete: Cascade)
+  format           ResumeExportFormat
+  /// e.g. "typst 0.15.1" or "docx@9.19.0".
+  renderer         String             @db.VarChar(100)
+  filename         String             @db.VarChar(255)
+  sha256           String             @db.VarChar(64)
+  sizeBytes        Int                @map("size_bytes")
+  bytes            Bytes
+  roundTripReport  Json               @map("round_trip_report")
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([tailoredResumeId])
+  @@map("resume_exports")
 }

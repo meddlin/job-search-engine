@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as cheerio from "cheerio";
+import type { Element } from "domhandler";
 import sanitizeHtml from "sanitize-html";
 
 import type { RemoteType } from "./types";
@@ -191,13 +192,149 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Hidden content (part of the posting guard, lib/llm/postingGuard.ts and
+// docs/research §7.2). Applied at ingest so hidden text is never stored.
+// ---------------------------------------------------------------------------
+
+/** Elements that never show as text on a page. */
+const NON_VISIBLE_TAGS = new Set([
+  "script", "style", "noscript", "template", "iframe", "object", "embed", "svg", "canvas",
+  "head", "title", "meta", "link",
+]);
+
+/** Utility classes that hide content in common CSS frameworks. */
+const HIDDEN_CLASSES = new Set([
+  "hidden", "sr-only", "visually-hidden", "visuallyhidden", "screen-reader-text", "d-none", "invisible",
+]);
+
+const WHITE_COLORS = new Set(["#fff", "#ffffff", "white", "rgb(255,255,255)", "rgba(255,255,255,1)"]);
+
+function cssNumber(value: string): { amount: number; unit: string } | null {
+  const match = /^(-?\d*\.?\d+)([a-z%]*)$/.exec(value);
+  return match ? { amount: Number(match[1]), unit: match[2] } : null;
+}
+
+function isZeroLength(value: string): boolean {
+  const parsed = cssNumber(value);
+  return parsed !== null && parsed.amount === 0;
+}
+
+function isTinyFont(value: string): boolean {
+  const parsed = cssNumber(value);
+  if (!parsed) return false;
+  if (parsed.unit === "em" || parsed.unit === "rem") return parsed.amount < 0.2;
+  if (parsed.unit === "%") return parsed.amount < 20;
+  return parsed.amount < 2;
+}
+
+function isFarOffscreen(value: string): boolean {
+  const parsed = cssNumber(value);
+  return parsed !== null && parsed.amount <= -500;
+}
+
 /**
- * Job descriptions come from third parties: strip scripts, styles, event
- * handlers, images and iframes, keep basic formatting and http(s) links.
+ * True when an inline style makes the element invisible to a person reading
+ * the page: display/visibility/opacity, a zero or near-zero font size,
+ * transparent or white-on-nothing text, a collapsed box, a clip, or a large
+ * negative offset.
+ */
+export function isHiddenStyle(style: string): boolean {
+  const declarations = new Map<string, string>();
+  for (const part of style.split(";")) {
+    const index = part.indexOf(":");
+    if (index < 0) continue;
+    const name = part.slice(0, index).trim().toLowerCase();
+    const value = part
+      .slice(index + 1)
+      .toLowerCase()
+      .replace("!important", "")
+      .replace(/\s+/g, "");
+    if (name) declarations.set(name, value);
+  }
+  const get = (name: string) => declarations.get(name) ?? "";
+
+  if (get("display") === "none") return true;
+  if (get("visibility") === "hidden" || get("visibility") === "collapse") return true;
+  if (get("opacity") !== "" && isZeroLength(get("opacity"))) return true;
+  if (get("font-size") !== "" && isTinyFont(get("font-size"))) return true;
+  const color = get("color");
+  if (color === "transparent" || /^rgba\([^)]*,0(?:\.0*)?\)$/.test(color) || /^hsla\([^)]*,0(?:\.0*)?\)$/.test(color)) return true;
+  if (WHITE_COLORS.has(color) && !declarations.has("background") && !declarations.has("background-color")) return true;
+  const collapsed = ["height", "max-height", "width", "max-width"].some((name) => get(name) !== "" && isZeroLength(get(name)));
+  if (collapsed && get("overflow") === "hidden") return true;
+  if (get("clip").startsWith("rect(0") || get("clip").startsWith("rect(1px") || get("clip-path").startsWith("inset(50%")) return true;
+  if (get("text-indent") !== "" && isFarOffscreen(get("text-indent"))) return true;
+  const positioned = get("position") === "absolute" || get("position") === "fixed";
+  return positioned && ["left", "top", "right", "bottom"].some((name) => get(name) !== "" && isFarOffscreen(get(name)));
+}
+
+function isHiddenElement(element: Element): boolean {
+  const tag = element.name.toLowerCase();
+  if (NON_VISIBLE_TAGS.has(tag)) return true;
+  const attribs = element.attribs ?? {};
+  if ("hidden" in attribs) return true;
+  if ((attribs["aria-hidden"] ?? "").toLowerCase() === "true") return true;
+  if (tag === "input" && (attribs.type ?? "").toLowerCase() === "hidden") return true;
+  if ((attribs.class ?? "").split(/\s+/).some((name) => HIDDEN_CLASSES.has(name.toLowerCase()))) return true;
+  return attribs.style ? isHiddenStyle(attribs.style) : false;
+}
+
+const HIDDEN_SAMPLE_CHARS = 80;
+const MAX_HIDDEN_SAMPLES = 10;
+
+function sample(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > HIDDEN_SAMPLE_CHARS ? `${clean.slice(0, HIDDEN_SAMPLE_CHARS - 1)}…` : clean;
+}
+
+/**
+ * Removes everything a person would not see on the employer's page (hidden
+ * elements and HTML comments), so that text planted for machines never
+ * reaches the stored description or a local model. Returns how many
+ * elements and comments were removed, with the text of the first few.
+ */
+export function removeHiddenElements(html: string): { html: string; removed: number; samples: string[] } {
+  if (!/style|hidden|class|<!--|<(?:template|input|script|noscript|iframe|object|embed|svg|canvas|head|title|meta|link)\b/i.test(html)) {
+    return { html, removed: 0, samples: [] };
+  }
+  const $ = cheerio.load(html, null, false);
+  let removed = 0;
+  const samples: string[] = [];
+  const note = (text: string) => {
+    removed += 1;
+    const value = sample(text);
+    if (value && samples.length < MAX_HIDDEN_SAMPLES) samples.push(value);
+  };
+  const visit = (parent: { children: unknown[] }) => {
+    for (const child of [...parent.children] as Array<{ type: string; data?: string }>) {
+      if (child.type === "comment") {
+        note(child.data ?? "");
+        $(child as never).remove();
+      } else if (child.type === "tag" || child.type === "script" || child.type === "style") {
+        const element = child as unknown as Element;
+        if (isHiddenElement(element)) {
+          note($(element).text());
+          $(element).remove();
+        } else {
+          visit(element);
+        }
+      }
+    }
+  };
+  visit($.root()[0] as unknown as { children: unknown[] });
+  return { html: removed > 0 ? $.html() : html, removed, samples };
+}
+
+/**
+ * Job descriptions come from third parties: drop content hidden from human
+ * readers, then strip scripts, styles, event handlers, images and iframes,
+ * keeping basic formatting and http(s) links.
  */
 export function sanitizeDescriptionHtml(html: string | null | undefined): string | null {
   if (!html) return null;
-  const clean = sanitizeHtml(decodeEntityEscapedHtml(html), SANITIZE_OPTIONS).trim();
+  const visible = removeHiddenElements(decodeEntityEscapedHtml(html)).html;
+  const clean = sanitizeHtml(visible, SANITIZE_OPTIONS).trim();
   return clean || null;
 }
 
