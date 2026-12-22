@@ -233,6 +233,8 @@ model JobPosting {
   tailoredResumes TailoredResume[]
   sightings       JobSighting[]
   application     JobApplication?
+  screens         JobScreen[]
+  evalLabel       EvalLabel?
 
   @@index([triage])
   @@index([normCompany, normTitle])
@@ -276,6 +278,52 @@ model SearchProfile {
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
 
   @@map("search_profiles")
+}
+
+/// One fit screen of a posting by the local model (lib/screening). Advisory only; a failed screen is never shown as a score.
+model JobScreen {
+  id            Int        @id @default(autoincrement())
+  postingId     Int        @map("posting_id")
+  posting       JobPosting @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  /// The Ollama model tag, e.g. qwen3:8b.
+  model         String     @db.VarChar(100)
+  promptVersion String     @map("prompt_version") @db.VarChar(50)
+  /// ok (validated) | failed (the reply failed validation) | error (timeout or HTTP error; retried)
+  status        String     @db.VarChar(20)
+  /// 0-100, clamped in code. Null unless status is ok.
+  fitScore      Int?       @map("fit_score")
+  /// strong | possible | weak | no. Null unless status is ok.
+  verdict       String?    @db.VarChar(20)
+  /// The validated screen plus guard and timing details; for a failed screen, the reply and what was wrong with it.
+  result        Json?
+  errorMessage  String?    @map("error_message") @db.Text
+  /// The posting's content_hash when it was screened: a changed posting is screened again.
+  contentHash   String?    @map("content_hash") @db.VarChar(64)
+  /// SHA-256 of everything sent to the model (model, prompt version, messages, schema, options).
+  inputHash     String     @map("input_hash") @db.VarChar(64)
+  durationMs    Int        @map("duration_ms")
+  promptTokens  Int?       @map("prompt_tokens")
+  outputTokens  Int?       @map("output_tokens")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([postingId, createdAt])
+  @@index([model, promptVersion])
+  @@map("job_screens")
+}
+
+/// A fit / not-a-fit judgment given only to evaluate local models (npm run llm:eval). It never triages the posting.
+model EvalLabel {
+  id        Int        @id @default(autoincrement())
+  postingId Int        @unique @map("posting_id")
+  posting   JobPosting @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  /// fit | not_fit
+  label     String     @db.VarChar(20)
+  /// For not_fit: a dismiss reason key (lib/jobs/types.ts DISMISS_REASONS).
+  reason    String?    @db.VarChar(50)
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@map("eval_labels")
 }
 
 /// Audit trail of Gmail messages the ingestion script looked at. Bodies are never stored.

@@ -19,6 +19,7 @@ type SourceStatus = {
   key: string;
   label: string;
   description: string;
+  kind?: "ingest" | "local";
   basisUrls: string[];
   intervalMinutes: number;
   configured: boolean;
@@ -159,13 +160,18 @@ function SourcesCard() {
                 <p className="text-sm text-muted-foreground">
                   Last run {formatAge(source.lastRun.startedAt)} ago: {source.lastRun.status}
                   {source.lastRun.status !== "running"
-                    ? ` · ${source.lastRun.createdCount} new, ${source.lastRun.updatedCount} updated, ${source.lastRun.closedCount} closed, ${source.lastRun.requestCount} requests`
+                    ? source.kind === "local"
+                      ? ` · ${source.lastRun.createdCount} scored, ${source.lastRun.updatedCount} failed validation, ${source.lastRun.requestCount} model calls`
+                      : ` · ${source.lastRun.createdCount} new, ${source.lastRun.updatedCount} updated, ${source.lastRun.closedCount} closed, ${source.lastRun.requestCount} requests`
                     : ""}
                   {source.lastRun.errorMessage ? ` · ${source.lastRun.errorMessage}` : ""}
                 </p>
               ) : (
                 <p className="text-sm text-muted-foreground">Never run.</p>
               )}
+              {source.basisUrls.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Runs on this machine; contacts no website.</p>
+              ) : (
               <p className="text-xs text-muted-foreground">
                 Basis:{" "}
                 {source.basisUrls.map((url, index) => (
@@ -177,6 +183,7 @@ function SourcesCard() {
                   </span>
                 ))}
               </p>
+              )}
             </div>
             <Button size="sm" variant="outline" onClick={() => void run(source.key)} disabled={!source.configured || source.running}>
               {source.running ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Play data-icon="inline-start" />}

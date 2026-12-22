@@ -38,6 +38,9 @@ yarn-error.log*
 # local secrets (Gmail OAuth client + refresh token, debug email dumps)
 /.secrets
 
+# local reports (npm run llm:eval); they list your labels and decisions
+/reports
+
 # vercel
 .vercel
 

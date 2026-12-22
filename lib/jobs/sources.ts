@@ -1,4 +1,6 @@
+import { ollamaEnabled, ollamaModel } from "@/lib/ollama/client";
 import { prisma } from "@/lib/prisma";
+import { DEFAULT_MAX_MINUTES, DEFAULT_MAX_PER_RUN, runFitScreening, SCREEN_SOURCE_KEY } from "@/lib/screening/run";
 
 import { ATS_ADAPTERS } from "./ats";
 import { getGmailStatus } from "./gmail/config";
@@ -10,9 +12,13 @@ import type { RunSummary, RunTrigger } from "./types";
 
 export const GMAIL_SOURCE_KEY = "gmail_alerts";
 
-export type SourceKey = typeof ATS_SOURCE_KEY | typeof GMAIL_SOURCE_KEY | typeof RESOLVER_SOURCE_KEY;
+export type SourceKey =
+  | typeof ATS_SOURCE_KEY
+  | typeof GMAIL_SOURCE_KEY
+  | typeof RESOLVER_SOURCE_KEY
+  | typeof SCREEN_SOURCE_KEY;
 
-export const SOURCE_KEYS: SourceKey[] = [ATS_SOURCE_KEY, GMAIL_SOURCE_KEY, RESOLVER_SOURCE_KEY];
+export const SOURCE_KEYS: SourceKey[] = [ATS_SOURCE_KEY, GMAIL_SOURCE_KEY, RESOLVER_SOURCE_KEY, SCREEN_SOURCE_KEY];
 
 /**
  * The source registry from the research doc (§2.5): each source records the
@@ -21,9 +27,12 @@ export const SOURCE_KEYS: SourceKey[] = [ATS_SOURCE_KEY, GMAIL_SOURCE_KEY, RESOL
  */
 export interface SourceDefinition {
   key: SourceKey;
+  /** ingest: fetches postings from outside; local: works on stored postings with the local model. */
+  kind: "ingest" | "local";
   label: string;
   description: string;
   tosClass: "allowed";
+  /** The documentation each ingest source's access rests on; empty for local steps. */
   basisUrls: string[];
   intervalMinutes: number;
 }
@@ -37,6 +46,7 @@ export function sourceDefinitions(): SourceDefinition[] {
   return [
     {
       key: ATS_SOURCE_KEY,
+      kind: "ingest",
       label: "Employer job boards",
       description: `Public job-board APIs and feeds (${Object.values(ATS_ADAPTERS)
         .map((adapter) => adapter.label)
@@ -47,6 +57,7 @@ export function sourceDefinitions(): SourceDefinition[] {
     },
     {
       key: GMAIL_SOURCE_KEY,
+      kind: "ingest",
       label: "Gmail job alerts",
       description:
         "Job-alert emails (LinkedIn, Indeed and others) read from your own Gmail with a read-only token. No job board is contacted.",
@@ -57,6 +68,7 @@ export function sourceDefinitions(): SourceDefinition[] {
     {
       // Listed after Gmail so the worker resolves new alerts right after reading them.
       key: RESOLVER_SOURCE_KEY,
+      kind: "ingest",
       label: "Alert job details",
       description: `Finds the employer's own job board for companies seen only in alert emails, by checking likely board names on ${probeVendors()
         .map((adapter) => adapter.label)
@@ -64,6 +76,16 @@ export function sourceDefinitions(): SourceDefinition[] {
       tosClass: "allowed",
       basisUrls: probeVendors().map((adapter) => adapter.basisUrl),
       intervalMinutes: intervalFromEnv("JOB_RESOLVER_INTERVAL_MINUTES", 60),
+    },
+    {
+      // Last, so a worker tick scores what the sources above just brought in.
+      key: SCREEN_SOURCE_KEY,
+      kind: "local",
+      label: "Fit scoring",
+      description: `Scores new inbox postings against your approved experience-bank bullets with your local Ollama model (${ollamaModel()}), newest first, at most ${process.env.JOB_SCREEN_MAX_PER_RUN || DEFAULT_MAX_PER_RUN} postings or ${process.env.JOB_SCREEN_MAX_MINUTES || DEFAULT_MAX_MINUTES} minutes per run. Nothing leaves your machine; scores are advisory.`,
+      tosClass: "allowed",
+      basisUrls: [],
+      intervalMinutes: intervalFromEnv("JOB_SCREEN_INTERVAL_MINUTES", 60),
     },
   ];
 }
@@ -100,6 +122,11 @@ async function configuration(key: SourceKey): Promise<{ configured: boolean; hin
   if (key === RESOLVER_SOURCE_KEY) {
     // Always ready: a run with no alert-only postings ends at once without a request.
     return { configured: true, hint: null };
+  }
+  if (key === SCREEN_SOURCE_KEY) {
+    return ollamaEnabled()
+      ? { configured: true, hint: null }
+      : { configured: false, hint: "Turn Ollama on (OLLAMA_ENABLED=1) to score postings" };
   }
   const watched = await prisma.company.count({ where: { watch: true } });
   return { configured: watched > 0, hint: watched > 0 ? null : "Add a company to watch" };
@@ -156,6 +183,9 @@ export async function runSource(key: SourceKey, options: RunSourceOptions): Prom
   }
   if (key === RESOLVER_SOURCE_KEY) {
     return runAlertResolution({ trigger: options.trigger, log: options.log });
+  }
+  if (key === SCREEN_SOURCE_KEY) {
+    return runFitScreening({ trigger: options.trigger, log: options.log });
   }
   return runGmailAlertIngest({
     trigger: options.trigger,
