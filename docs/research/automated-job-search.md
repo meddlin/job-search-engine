@@ -6,9 +6,9 @@
 
 | Milestone | Scope | Status |
 |---|---|---|
-| M1 | Resolve job-alert postings to employer ATS boards | Separate branch |
+| M1 | Resolve job-alert postings to employer ATS boards | **Built:** `lib/jobs/resolve/` |
 | M2 | Resume library and experience bank (§5.1–5.2) | **Built:** `/resume` page, `lib/resume/` |
-| M3 | Fit scoring of postings against the bank | Planned |
+| M3 | Local-model evaluation and fit scoring of postings against the bank (§4.2) | **Built:** fit scores in `/review`, `lib/screening/`, `npm run llm:eval` (`lib/llm/eval/`) |
 | M4 | Tailored, verified resume per job (§5.3–5.4) | **Built:** `/tailor/[postingId]`, `lib/resume/tailor/` |
 | M5 | More ATS adapters | Separate branch |
 
@@ -44,6 +44,16 @@ Built so far, covering Phases 0–1 of §8 plus the Gmail part of Phase 2:
 - **Review:** the `/review` inbox with keyboard triage, and the `/sources` page.
 - **More ATS adapters (M5, part):** Workable, Recruitee, Gem, Pinpoint, Teamtailor (RSS) and Personio (XML).
 - **Alert resolver (M1):** for companies seen only in alert emails, likely board names are probed on the vendors that 404 unknown boards (Greenhouse, Lever, Ashby, Workable, Gem). A board is accepted only when it lists an alerted title, and the alert job is merged with the employer posting. Results are cached in `company_resolutions` (misses retried after 30 days), runs are capped at 60 requests, boards found are suggested on `/sources`, and links can be pasted in bulk.
+- **Fit scoring (M3):** inbox postings with a description are screened one at a time by the local model against a summary built in code from your approved experience-bank bullets, your target roles and your last 20 decisions, with the §4.2 output schema (fit score, verdict, track, requirements, why it fits, concerns, dealbreakers, one line). Deterministic guards: the posting guard (hidden HTML, invisible characters, instruction-shaped lines; `lib/llm/postingGuard.ts`, shared with M4), no tools, a schema-constrained reply, requirement quotes that must be exact substrings of the posting, clamped scores and capped lists; a reply that fails validation is stored as failed and never shown. Runs are capped at 30 postings or 10 minutes. `/review` shows a score badge, the reasons and ✔ ◐ ✘ requirement chips, and sorts by fit (§4.2's formula). `npm run llm:eval` measures the installed models on your own labels (shortlists, dismissals, and a Label view in `/review`) for agreement, ROC AUC and precision@k, run-to-run consistency, valid-reply rate and speed, and recommends an `OLLAMA_MODEL`.
+  - First measurement (2026-12-21, Apple M4 Pro with 24 GB, Ollama 0.40; 40 **synthetic** labels from a rule-based persona, not your own decisions, so rerun it once you have real labels):
+
+    | Model | Valid | Agree | Kappa | ROC AUC | P@5 | Same verdict on repeat | s/posting | Load s |
+    |---|---|---|---|---|---|---|---|---|
+    | qwen3:0.6b | 40/40 | 48% | 0.00 | 0.50 ±0.09 | 0.40 | 5/5 | 4.9 | 1.1 |
+    | qwen2.5-coder:7b | 40/40 | 68% | 0.34 | 0.64 ±0.09 | 0.80 | 5/5 | 14.4 | 6.3 |
+    | qwen3:8b | 40/40 | 50% | 0.04 | 0.67 ±0.09 | 0.80 | 5/5 | 15.7 | 4.4 |
+
+    qwen3:0.6b gave every posting the same score; qwen3:8b ranks about as well as qwen2.5-coder:7b but calls nearly everything a possible fit. The tool recommended qwen2.5-coder:7b and, with the best AUC under 0.75, pulling qwen3:14b (about 9.3 GB, fits in 24 GB) to compare.
 - **Tailored resumes (M4):** posting guard → requirement spans checked as exact substrings → candidates by skill tag, full-text search and trigram → Ollama relevance scores (scores only) → selection in code (required-first, per-role caps, page budget, recency) → Ollama rewording through a schema with no employer/title/date/location/education fields → the deterministic verifier (citations, numbers, tools and skills, JD terms, verb inflation, scope words, drift; one retry, then verbatim) → coverage report (covered/injectable/gap; gaps never filled) → word-diff review with accept/reject/edit (edits re-verified) → frozen snapshot → Typst PDF and `docx` DOCX, each kept only if its extracted text passes the round-trip gate. A Claude Code "polish bundle" (`npm run resume:bundle` / `resume:import-draft`) gives an interactive final pass on your subscription through the same verifier. Not built: the anachronism check (it needs a first-available year per skill), the optional LLM citation pass (§4.2 step 7), and a summary paragraph.
 - **Resume library (M2):** upload PDF/DOCX → isolated text extraction → local-model structuring → deterministic verbatim and date checks → review screen → experience bank with approve/retire, SWE/AppSec tracks, metric notes, `pg_trgm` duplicate merging and alias-table skill tags. See the README's "Resume Library" section.
 
@@ -53,7 +63,7 @@ Built so far, covering Phases 0–1 of §8 plus the Gmail part of Phase 2:
 |---|---|---|---|
 | Alert emails the parsers can't read | **Built** | Extract title, company, location and link | Link must be one of the email's own links; title must appear in the email |
 | HN "Who is hiring" comments | 2 | Split free-text posts into fields | Values must be substrings of the comment |
-| Fit screening of filtered postings | 3 | Structured fit score, "why it fits" and "gaps" against your experience bank | Requirements must be exact JD substrings; the score is advisory only |
+| Fit screening of filtered postings | **Built** | Structured fit score, "why it fits", concerns, dealbreakers and requirement coverage against your approved experience-bank bullets; the model is chosen by `npm run llm:eval` on your own labels | Posting guard strips hidden HTML, invisible characters and instruction-shaped lines first; no tools; schema-constrained reply; requirements must be exact JD substrings; score clamped, lists capped; a reply that fails validation is never shown; the score is advisory only |
 | Importing old resumes | **Built** | Structure extracted text into roles and bullets; your PII never leaves the machine | Bullets must be near-verbatim substrings of the source text (pg_trgm ≥ 0.75); facts not in the text are flagged or blanked; nothing is saved until you approve |
 | Semantic dedup and bullet retrieval | 3–4 | `nomic-embed-text` embeddings (pgvector optional) | Used for ranking only |
 | JD requirement extraction | **Built** | Split into required, preferred and responsibilities, as spans copied from the guarded description | Exact-substring span check; kind and weight from the posting's own wording or headings, else `inferred`; heading-based fallback when Ollama is off |

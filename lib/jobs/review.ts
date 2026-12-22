@@ -1,12 +1,27 @@
 import type { Prisma } from "@prisma/client";
 
+import { ollamaModel } from "@/lib/ollama/client";
 import { prisma } from "@/lib/prisma";
+import {
+  describeFit,
+  pickScreen,
+  toFitSummary,
+  type CurrentScreener,
+  type FitDetail,
+  type FitSummary,
+  type ScreenRow,
+} from "@/lib/screening/fit";
+import { PROMPT_VERSION } from "@/lib/screening/prompt";
 
 import { sanitizeDescriptionHtml } from "./normalize";
 import type { ProfileRule } from "./profiles";
 import { DISMISS_REASONS, type DismissReason } from "./types";
 
-export const REVIEW_VIEWS = ["new", "shortlisted", "dismissed", "all"] as const;
+/**
+ * Review views. "label" is the evaluation labeling queue: untriaged postings
+ * with a description and no evaluation label yet, of any age, open or closed.
+ */
+export const REVIEW_VIEWS = ["new", "shortlisted", "dismissed", "all", "label"] as const;
 export type ReviewView = (typeof REVIEW_VIEWS)[number];
 
 export function isReviewView(value: unknown): value is ReviewView {
@@ -52,7 +67,70 @@ export function reviewWhere(
       return { ...base, triage: "dismissed" };
     case "all":
       return base;
+    case "label":
+      return {
+        ...base,
+        descriptionText: { not: null },
+        triage: { in: ["new", "snoozed"] },
+        evalLabel: { is: null },
+      };
   }
+}
+
+/** Below this many characters of description there is too little to screen (matches lib/screening/run.ts). */
+const MIN_SCREEN_DESCRIPTION_CHARS = 200;
+
+export function currentScreener(): CurrentScreener {
+  return { model: ollamaModel(), promptVersion: PROMPT_VERSION };
+}
+
+const screenRowSelect = {
+  id: true,
+  postingId: true,
+  status: true,
+  fitScore: true,
+  verdict: true,
+  contentHash: true,
+  model: true,
+  promptVersion: true,
+  createdAt: true,
+  durationMs: true,
+  errorMessage: true,
+} satisfies Prisma.JobScreenSelect;
+
+/**
+ * Each posting's fit, from its screens. Only the chosen screen's result JSON
+ * is read, so the list stays light.
+ */
+export async function fitForPostings(
+  postings: Array<{ id: number; contentHash: string | null; descriptionText: string | null }>,
+  current: CurrentScreener = currentScreener(),
+): Promise<Map<number, FitDetail>> {
+  const fits = new Map<number, FitDetail>();
+  if (postings.length === 0) return fits;
+  const rows = await prisma.jobScreen.findMany({
+    where: { postingId: { in: postings.map((posting) => posting.id) }, status: { in: ["ok", "failed"] } },
+    select: screenRowSelect,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  const byPosting = new Map<number, ScreenRow[]>();
+  for (const row of rows) byPosting.set(row.postingId, [...(byPosting.get(row.postingId) ?? []), row]);
+
+  const picks = new Map(postings.map((posting) => [posting.id, pickScreen(byPosting.get(posting.id) ?? [], posting, current)]));
+  const pickedIds = [...picks.values()].flatMap((pick) => (pick ? [pick.row.id] : []));
+  const results = new Map(
+    (pickedIds.length
+      ? await prisma.jobScreen.findMany({ where: { id: { in: pickedIds } }, select: { id: true, result: true } })
+      : []
+    ).map((row) => [row.id, row.result]),
+  );
+  for (const posting of postings) {
+    const pick = picks.get(posting.id) ?? null;
+    const withResult = pick ? { ...pick, row: { ...pick.row, result: results.get(pick.row.id) } } : null;
+    const screenable = (posting.descriptionText?.trim().length ?? 0) >= MIN_SCREEN_DESCRIPTION_CHARS;
+    fits.set(posting.id, describeFit(withResult, screenable, current));
+  }
+  return fits;
 }
 
 const listSelect = {
@@ -74,11 +152,15 @@ const listSelect = {
   snoozedUntil: true,
   matchedProfiles: true,
   url: true,
+  contentHash: true,
+  descriptionText: true,
   sightings: { select: { source: true, url: true }, orderBy: { firstSeenAt: "asc" } },
   application: { select: { id: true } },
 } satisfies Prisma.JobPostingSelect;
 
-export type ReviewListItem = Prisma.JobPostingGetPayload<{ select: typeof listSelect }>;
+type ListRow = Prisma.JobPostingGetPayload<{ select: typeof listSelect }>;
+
+export type ReviewListItem = Omit<ListRow, "descriptionText" | "contentHash"> & { fit: FitSummary };
 
 export async function listReviewPostings(options: {
   view: ReviewView;
@@ -88,7 +170,7 @@ export async function listReviewPostings(options: {
   now?: Date;
 }) {
   const now = options.now ?? new Date();
-  return prisma.jobPosting.findMany({
+  const rows = await prisma.jobPosting.findMany({
     where: reviewWhere(options.view, options.profileKey, options.profiles, now),
     select: listSelect,
     // Shortlisted and dismissed show the latest decisions first; other views keep a stable order.
@@ -98,15 +180,22 @@ export async function listReviewPostings(options: {
         : [{ firstSeenAt: "desc" }, { id: "desc" }],
     take: Math.min(Math.max(options.limit ?? 300, 1), 1000),
   });
+  const fits = await fitForPostings(rows);
+  return rows.map(({ descriptionText: _description, contentHash: _hash, ...row }): ReviewListItem => ({
+    ...row,
+    fit: toFitSummary(fits.get(row.id)!),
+  }));
 }
 
 export async function reviewCounts(profileKey: string | null, profiles: ProfileRule[], now = new Date()) {
-  const [fresh, shortlisted, dismissed] = await Promise.all([
+  const [fresh, shortlisted, dismissed, label, labeled] = await Promise.all([
     prisma.jobPosting.count({ where: reviewWhere("new", profileKey, profiles, now) }),
     prisma.jobPosting.count({ where: reviewWhere("shortlisted", profileKey, profiles, now) }),
     prisma.jobPosting.count({ where: reviewWhere("dismissed", profileKey, profiles, now) }),
+    prisma.jobPosting.count({ where: reviewWhere("label", profileKey, profiles, now) }),
+    prisma.evalLabel.count(),
   ]);
-  return { new: fresh, shortlisted, dismissed };
+  return { new: fresh, shortlisted, dismissed, label, labeled };
 }
 
 export async function getPostingDetail(id: number) {
@@ -119,11 +208,52 @@ export async function getPostingDetail(id: number) {
         orderBy: { firstSeenAt: "asc" },
       },
       application: { select: { id: true, status: true } },
+      evalLabel: { select: { label: true, reason: true } },
     },
   });
   if (!posting) return null;
+  const fit = (await fitForPostings([posting])).get(posting.id)!;
   // Sanitized at ingest; sanitized again on the way out as defense in depth.
-  return { ...posting, descriptionHtml: sanitizeDescriptionHtml(posting.descriptionHtml) };
+  return { ...posting, fit, descriptionHtml: sanitizeDescriptionHtml(posting.descriptionHtml) };
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation labels (the "Label" view; used only by npm run llm:eval)
+// ---------------------------------------------------------------------------
+
+export const EVAL_LABELS = ["fit", "not_fit"] as const;
+export type EvalLabelValue = (typeof EVAL_LABELS)[number];
+
+export type EvalLabelInput = { label: "fit"; reason: null } | { label: "not_fit"; reason: DismissReason | null };
+
+export function parseEvalLabel(body: unknown): EvalLabelInput | { error: string } {
+  if (!body || typeof body !== "object") return { error: "Body must be a JSON object" };
+  const { label, reason } = body as Record<string, unknown>;
+  if (label === "fit") return { label, reason: null };
+  if (label === "not_fit") {
+    if (reason === undefined || reason === null) return { label, reason: null };
+    return isDismissReason(reason)
+      ? { label, reason }
+      : { error: `reason must be one of ${DISMISS_REASONS.map((entry) => entry.key).join(", ")}` };
+  }
+  return { error: "label must be fit or not_fit" };
+}
+
+/** Records (or replaces) a posting's evaluation label. Its triage state is left alone. */
+export async function setEvalLabel(postingId: number, input: EvalLabelInput) {
+  const posting = await prisma.jobPosting.findUnique({ where: { id: postingId }, select: { id: true } });
+  if (!posting) return null;
+  return prisma.evalLabel.upsert({
+    where: { postingId },
+    create: { postingId, label: input.label, reason: input.reason },
+    update: { label: input.label, reason: input.reason },
+  });
+}
+
+/** Removes a posting's evaluation label; returns how many were removed (0 or 1). */
+export async function clearEvalLabel(postingId: number): Promise<number> {
+  const { count } = await prisma.evalLabel.deleteMany({ where: { postingId } });
+  return count;
 }
 
 /** Maps a posting's remote type onto the Kanban form's yes / hybrid / no values. */

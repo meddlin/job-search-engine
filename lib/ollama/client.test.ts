@@ -1,7 +1,18 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { isOllamaAvailable, ollamaBaseUrl, ollamaChatJson, OllamaDisabledError, ollamaModel } from "./client";
+import {
+  isOllamaAvailable,
+  listOllamaModels,
+  ollamaBaseUrl,
+  ollamaChat,
+  ollamaChatJson,
+  OllamaDisabledError,
+  ollamaModel,
+  OllamaTimeoutError,
+  showOllamaModel,
+  unloadOllamaModel,
+} from "./client";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -73,5 +84,80 @@ describe("isOllamaAvailable", () => {
         }) as unknown as typeof fetch,
       }),
     ).toBe(false);
+  });
+});
+
+describe("ollamaChat", () => {
+  it("returns the raw reply with Ollama's timings converted to milliseconds, and never offers tools", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            model: "qwen3:8b",
+            message: { content: '{"a":1}' },
+            total_duration: 3_400_000_000,
+            load_duration: 120_000_000,
+            prompt_eval_count: 812,
+            prompt_eval_duration: 900_000_000,
+            eval_count: 140,
+            eval_duration: 2_300_000_000,
+          }),
+        ),
+    );
+    const reply = await ollamaChat({ system: "s", prompt: "p", schema: {}, numCtx: 8192, fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(reply).toEqual({
+      content: '{"a":1}',
+      model: "qwen3:8b",
+      stats: { totalMs: 3400, loadMs: 120, promptTokens: 812, promptMs: 900, outputTokens: 140, outputMs: 2300 },
+    });
+    const body = JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body).not.toHaveProperty("tools");
+    expect(body.options).toEqual({ temperature: 0, num_ctx: 8192 });
+  });
+
+  it("turns an abort after the timeout into OllamaTimeoutError", async () => {
+    const fetchImpl = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+    );
+    await expect(
+      ollamaChat({ system: "", prompt: "", schema: {}, timeoutMs: 10, fetchImpl: fetchImpl as unknown as typeof fetch }),
+    ).rejects.toBeInstanceOf(OllamaTimeoutError);
+  });
+});
+
+describe("model management", () => {
+  it("lists installed models with their details", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            models: [
+              { name: "qwen3:8b", size: 5225388164, details: { family: "qwen3", parameter_size: "8.2B", quantization_level: "Q4_K_M" } },
+              { name: "odd" },
+              { size: 1 },
+            ],
+          }),
+        ),
+    );
+    await expect(listOllamaModels({ fetchImpl: fetchImpl as unknown as typeof fetch })).resolves.toEqual([
+      { name: "qwen3:8b", sizeBytes: 5225388164, family: "qwen3", parameterSize: "8.2B", quantization: "Q4_K_M" },
+      { name: "odd", sizeBytes: 0, family: null, parameterSize: null, quantization: null },
+    ]);
+  });
+
+  it("reads a model's capabilities and template, and unloads without throwing", async () => {
+    const show = vi.fn(async () => new Response(JSON.stringify({ capabilities: ["completion", 3], template: "{{ .Prompt }}" })));
+    await expect(showOllamaModel("qwen3:8b", { fetchImpl: show as unknown as typeof fetch })).resolves.toEqual({
+      capabilities: ["completion"],
+      template: "{{ .Prompt }}",
+    });
+    const unload = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    await expect(unloadOllamaModel("qwen3:8b", { fetchImpl: unload as unknown as typeof fetch })).resolves.toBeUndefined();
+    expect(JSON.parse(String((unload.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ model: "qwen3:8b", keep_alive: 0 });
   });
 });

@@ -5,13 +5,14 @@ const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
     jobPosting: { findUnique: vi.fn(), update: vi.fn() },
     jobApplication: { create: vi.fn() },
+    jobScreen: { findMany: vi.fn() },
   },
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 
 import { DEFAULT_SEARCH_PROFILES } from "./profiles";
-import { applyTriage, parseTriageAction, reviewWhere, toApplicationRemote } from "./review";
+import { applyTriage, fitForPostings, parseEvalLabel, parseTriageAction, reviewWhere, toApplicationRemote } from "./review";
 
 const profiles = DEFAULT_SEARCH_PROFILES.map((profile) => ({ ...profile, enabled: true }));
 const now = new Date("2026-12-17T12:00:00Z");
@@ -136,5 +137,57 @@ describe("applyTriage", () => {
       where: { id: 9 },
       data: { triage: "new", dismissReason: null, snoozedUntil: null, reviewedAt: null },
     });
+  });
+});
+
+describe("the Label view", () => {
+  it("lists untriaged, profile-matched postings with a description and no label, of any age", () => {
+    expect(reviewWhere("label", null, profiles, now)).toEqual({
+      matchedProfiles: { hasSome: ["swe", "appsec"] },
+      descriptionText: { not: null },
+      triage: { in: ["new", "snoozed"] },
+      evalLabel: { is: null },
+    });
+  });
+
+  it("parses labels and reasons", () => {
+    expect(parseEvalLabel({ label: "fit", reason: "salary" })).toEqual({ label: "fit", reason: null });
+    expect(parseEvalLabel({ label: "not_fit" })).toEqual({ label: "not_fit", reason: null });
+    expect(parseEvalLabel({ label: "not_fit", reason: "clearance" })).toEqual({ label: "not_fit", reason: "clearance" });
+    expect(parseEvalLabel({ label: "not_fit", reason: "meh" })).toHaveProperty("error");
+    expect(parseEvalLabel({ label: "maybe" })).toHaveProperty("error");
+    expect(parseEvalLabel(null)).toHaveProperty("error");
+  });
+});
+
+describe("fitForPostings", () => {
+  const current = { model: "qwen3:8b", promptVersion: "fit-v1" };
+  const longText = "x".repeat(300);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("reads screens once, then only the chosen screens' results", async () => {
+    prismaMock.jobScreen.findMany
+      .mockResolvedValueOnce([
+        { id: 11, postingId: 1, status: "ok", fitScore: 77, verdict: "possible", contentHash: "h1", model: "qwen3:8b", promptVersion: "fit-v1", createdAt: now, durationMs: 9000, errorMessage: null },
+        { id: 12, postingId: 2, status: "failed", fitScore: null, verdict: null, contentHash: "h2", model: "qwen3:8b", promptVersion: "fit-v1", createdAt: now, durationMs: 9000, errorMessage: "bad" },
+      ])
+      .mockResolvedValueOnce([{ id: 11, result: { screen: { dealbreakers: ["Onsite only"] }, guard: null, candidate: { source: "track_bullets", bullets: 4 } } }, { id: 12, result: {} }]);
+    const fits = await fitForPostings(
+      [
+        { id: 1, contentHash: "h1", descriptionText: longText },
+        { id: 2, contentHash: "h2", descriptionText: longText },
+        { id: 3, contentHash: "h3", descriptionText: longText },
+        { id: 4, contentHash: "h4", descriptionText: null },
+      ],
+      current,
+    );
+    expect(prismaMock.jobScreen.findMany).toHaveBeenCalledTimes(2);
+    expect(prismaMock.jobScreen.findMany.mock.calls[1][0]).toEqual({ where: { id: { in: [11, 12] } }, select: { id: true, result: true } });
+    expect([1, 2, 3, 4].map((id) => fits.get(id)?.state)).toEqual(["scored", "failed", "pending", "unscreenable"]);
+    expect(fits.get(1)).toMatchObject({ score: 77, dealbreaker: "Onsite only", dealbreakerCount: 1 });
+    expect(fits.get(2)?.score).toBeNull();
   });
 });

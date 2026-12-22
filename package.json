@@ -24,6 +24,7 @@
     "gmail:auth": "tsx --env-file-if-exists=.env scripts/jobs/gmail-auth.ts",
     "resume:bundle": "tsx --env-file-if-exists=.env scripts/resume/bundle.ts",
     "resume:import-draft": "tsx --env-file-if-exists=.env scripts/resume/import-draft.ts",
+    "llm:eval": "tsx --env-file-if-exists=.env scripts/llm/eval.ts",
     "sast": "opengrep scan --config auto --error ."
   },
   "dependencies": {

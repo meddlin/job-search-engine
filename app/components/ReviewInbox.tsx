@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowDownWideNarrow,
+  Check,
   Clock,
   ExternalLink,
   Inbox,
@@ -11,7 +13,10 @@ import {
   Loader2,
   Mail,
   RefreshCw,
+  SkipForward,
   Star,
+  Tag,
+  ThumbsDown,
   Undo2,
   X,
 } from "lucide-react";
@@ -28,9 +33,12 @@ import {
   sourceLabel,
 } from "@/lib/jobs/format";
 import { DISMISS_REASONS } from "@/lib/jobs/types";
+import { fitSortKey, sortByFit, type FitDetail, type FitSummary } from "@/lib/screening/fit";
 import { cn } from "@/lib/utils";
 
-type View = "new" | "shortlisted" | "dismissed" | "all";
+import { FitBadge, FitPanel } from "./FitPanel";
+
+type View = "new" | "shortlisted" | "dismissed" | "all" | "label";
 
 type Sighting = { source: string; url: string | null };
 
@@ -55,18 +63,22 @@ export type ReviewListItem = {
   url: string | null;
   sightings: Sighting[];
   application: { id: number } | null;
+  /** Absent only in old responses; treated as "not scored yet". */
+  fit?: FitSummary;
 };
 
-type PostingDetail = ReviewListItem & {
+type PostingDetail = Omit<ReviewListItem, "fit"> & {
   descriptionHtml: string | null;
   applyUrl: string | null;
   company: { id: number; name: string; atsVendor: string; atsSlug: string } | null;
   application: { id: number; status: string | null } | null;
+  fit?: FitDetail;
+  evalLabel?: { label: string; reason: string | null } | null;
 };
 
 type ReviewResponse = {
   postings: ReviewListItem[];
-  counts: { new: number; shortlisted: number; dismissed: number };
+  counts: { new: number; shortlisted: number; dismissed: number; label?: number; labeled?: number };
   profiles: Array<{ key: string; name: string; enabled: boolean }>;
 };
 
@@ -79,14 +91,17 @@ type SourceStatus = {
   lastSuccessAt: string | null;
 };
 
-type LastAction = { ids: number[]; label: string };
+type LastAction = { ids: number[]; label: string; kind: "triage" | "label" };
 
 const VIEWS: Array<{ key: View; label: string }> = [
   { key: "new", label: "New" },
   { key: "shortlisted", label: "Shortlisted" },
   { key: "dismissed", label: "Dismissed" },
   { key: "all", label: "All" },
+  { key: "label", label: "Label" },
 ];
+
+const SORT_STORAGE_KEY = "review.sortByFit";
 
 const REMOTE_BADGE: Record<string, string> = {
   remote: "bg-emerald-100 text-emerald-900 border-emerald-200",
@@ -109,6 +124,36 @@ function bestLink(detail: { applyUrl?: string | null; url: string | null; sighti
   return employer?.url ?? detail.url ?? detail.applyUrl ?? detail.sightings.find((sighting) => sighting.url)?.url ?? null;
 }
 
+function hasScore(item: ReviewListItem): boolean {
+  return item.fit?.score !== null && item.fit?.score !== undefined && (item.fit.state === "scored" || item.fit.state === "stale");
+}
+
+/** The posting whose fit a grouped row shows: the primary, or the first location that has a score. */
+function fitItem(group: { primary: ReviewListItem; items: ReviewListItem[] }): ReviewListItem {
+  return hasScore(group.primary) ? group.primary : (group.items.find(hasScore) ?? group.primary);
+}
+
+async function failureMessage(responses: Response[], fallback: string) {
+  const failed = responses.find((response) => !response.ok);
+  if (!failed) return;
+  throw new Error((await failed.json().catch(() => ({}))).error ?? fallback);
+}
+
+/** Sets (body) or removes (null) the evaluation label of every posting in a group. */
+async function sendLabel(ids: number[], body: Record<string, unknown> | null) {
+  const responses = await Promise.all(
+    ids.map((id) =>
+      fetch(
+        `/api/postings/${id}/label`,
+        body
+          ? { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+          : { method: "DELETE" },
+      ),
+    ),
+  );
+  await failureMessage(responses, "Saving the label failed");
+}
+
 export default function ReviewInbox() {
   const [view, setView] = useState<View>("new");
   const [profile, setProfile] = useState("all");
@@ -123,9 +168,30 @@ export default function ReviewInbox() {
   const [lastAction, setLastAction] = useState<LastAction | null>(null);
   const [sources, setSources] = useState<SourceStatus[]>([]);
   const [showHelp, setShowHelp] = useState(false);
+  const [fitSort, setFitSort] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const labeling = view === "label";
 
-  const groups = useMemo(() => groupPostings(data?.postings ?? []), [data]);
+  // The sort preference survives reloads.
+  useEffect(() => {
+    if (window.localStorage?.getItem(SORT_STORAGE_KEY) === "1") void Promise.resolve().then(() => setFitSort(true));
+  }, []);
+  const toggleFitSort = useCallback(() => {
+    setFitSort((value) => {
+      window.localStorage?.setItem(SORT_STORAGE_KEY, value ? "0" : "1");
+      return !value;
+    });
+  }, []);
+
+  const groups = useMemo(() => {
+    const grouped = groupPostings(data?.postings ?? []);
+    if (!fitSort) return grouped;
+    const now = new Date();
+    return sortByFit(grouped, (group) => {
+      const item = fitItem(group);
+      return fitSortKey(item.fit, item, now);
+    });
+  }, [data, fitSort]);
   const selectedIndex = useMemo(() => {
     if (groups.length === 0) return 0;
     const byId =
@@ -137,7 +203,8 @@ export default function ReviewInbox() {
     (index: number) => setSelection({ id: groups[index]?.primary.id ?? null, index }),
     [groups],
   );
-  const detail = current ? details[current.primary.id] : undefined;
+  const detailId = current ? fitItem(current).id : null;
+  const detail = detailId === null ? undefined : details[detailId];
   const anyRunning = sources.some((source) => source.running);
 
   const load = useCallback(async () => {
@@ -188,10 +255,10 @@ export default function ReviewInbox() {
     return () => clearInterval(timer);
   }, [anyRunning, load, loadSources]);
 
-  // Fetch the description for the selected posting.
+  // Fetch the description and fit for the selected posting.
   useEffect(() => {
-    if (!current || details[current.primary.id]) return;
-    const id = current.primary.id;
+    if (detailId === null || details[detailId]) return;
+    const id = detailId;
     let cancelled = false;
     void fetch(`/api/postings/${id}`)
       .then((response) => (response.ok ? response.json() : null))
@@ -202,7 +269,7 @@ export default function ReviewInbox() {
     return () => {
       cancelled = true;
     };
-  }, [current, details]);
+  }, [detailId, details]);
 
   // Keep the selected row visible.
   useEffect(() => {
@@ -235,12 +302,11 @@ export default function ReviewInbox() {
         }),
       ),
     );
-    const failed = responses.find((response) => !response.ok);
-    if (failed) throw new Error((await failed.json()).error ?? "Update failed");
+    await failureMessage(responses, "Update failed");
   };
 
   const act = useCallback(
-    async (body: Record<string, unknown>, label: string) => {
+    async (body: Record<string, unknown>, label: string, kind: LastAction["kind"] = "triage") => {
       if (!current || busy) return;
       const ids = current.items.map((item) => item.id);
       // In "All" the posting stays in the list, so keep it selected; elsewhere move on to the next row.
@@ -248,8 +314,9 @@ export default function ReviewInbox() {
       setBusy(true);
       setDismissing(false);
       try {
-        await patch(ids, body);
-        setLastAction({ ids, label });
+        if (kind === "label") await sendLabel(ids, body);
+        else await patch(ids, body);
+        setLastAction({ ids, label, kind });
         setDetails((previous) => {
           const next = { ...previous };
           for (const id of ids) delete next[id];
@@ -269,8 +336,15 @@ export default function ReviewInbox() {
     if (!lastAction || busy) return;
     setBusy(true);
     try {
-      await patch(lastAction.ids, { action: "restore" });
+      if (lastAction.kind === "label") await sendLabel(lastAction.ids, null);
+      else await patch(lastAction.ids, { action: "restore" });
       setLastAction(null);
+      // A detail fetched while the action was in flight shows its outcome; read it again.
+      setDetails((previous) => {
+        const next = { ...previous };
+        for (const id of lastAction.ids) delete next[id];
+        return next;
+      });
       await load();
     } catch (undoError) {
       setError(undoError instanceof Error ? undoError.message : "Undo failed");
@@ -304,7 +378,8 @@ export default function ReviewInbox() {
         const reason = DISMISS_REASONS[Number(key) - 1];
         if (reason) {
           event.preventDefault();
-          void act({ action: "dismiss", reason: reason.key }, `Dismissed: ${reason.label}`);
+          if (labeling) void act({ label: "not_fit", reason: reason.key }, `Labeled not a fit: ${reason.label}`, "label");
+          else void act({ action: "dismiss", reason: reason.key }, `Dismissed: ${reason.label}`);
         } else if (key === "Escape") {
           setDismissing(false);
         }
@@ -323,13 +398,17 @@ export default function ReviewInbox() {
           select(Math.max(selectedIndex - 1, 0));
           break;
         case "s":
-          if (current) void act({ action: "shortlist" }, "Shortlisted and added to the Kanban board");
+          if (current && labeling) void act({ label: "fit" }, "Labeled a fit", "label");
+          else if (current) void act({ action: "shortlist" }, "Shortlisted and added to the Kanban board");
           break;
         case "d":
           if (current) setDismissing(true);
           break;
         case "z":
-          if (current) void act({ action: "snooze", days: 3 }, "Snoozed for 3 days");
+          if (current && !labeling) void act({ action: "snooze", days: 3 }, "Snoozed for 3 days");
+          break;
+        case "f":
+          toggleFitSort();
           break;
         case "o":
         case "Enter":
@@ -348,7 +427,7 @@ export default function ReviewInbox() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [act, current, detail, dismissing, groups.length, load, select, selectedIndex, undo]);
+  }, [act, current, detail, dismissing, groups.length, labeling, load, select, selectedIndex, toggleFitSort, undo]);
 
   const counts = data?.counts;
   const profiles = data?.profiles.filter((entry) => entry.enabled) ?? [];
@@ -368,7 +447,7 @@ export default function ReviewInbox() {
               onClick={() => changeView(entry.key)}
             >
               {entry.label}
-              {counts && entry.key !== "all" ? (
+              {counts && entry.key !== "all" && counts[entry.key] !== undefined ? (
                 <span className="ml-1 tabular-nums opacity-70">{counts[entry.key]}</span>
               ) : null}
             </Button>
@@ -389,6 +468,10 @@ export default function ReviewInbox() {
           ))}
         </div>
         <div className="flex items-center gap-2">
+          <Button size="sm" variant={fitSort ? "secondary" : "ghost"} onClick={toggleFitSort} aria-pressed={fitSort}>
+            <ArrowDownWideNarrow data-icon="inline-start" />
+            {fitSort ? "Sorted by fit" : "Sort by fit"} <kbd className="ml-1 opacity-60">f</kbd>
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => setShowHelp((value) => !value)} aria-expanded={showHelp}>
             <Keyboard data-icon="inline-start" />
             Shortcuts
@@ -404,7 +487,21 @@ export default function ReviewInbox() {
         <div className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
           <span className="font-medium text-foreground">Keys:</span> <kbd>j</kbd>/<kbd>k</kbd> move ·{" "}
           <kbd>s</kbd> shortlist · <kbd>d</kbd> then <kbd>1</kbd>–<kbd>7</kbd> dismiss with a reason · <kbd>z</kbd> snooze 3 days ·{" "}
-          <kbd>o</kbd> open posting · <kbd>u</kbd> undo · <kbd>r</kbd> refresh
+          <kbd>o</kbd> open posting · <kbd>f</kbd> sort by fit · <kbd>u</kbd> undo · <kbd>r</kbd> refresh. In the Label view,{" "}
+          <kbd>s</kbd> labels a fit and <kbd>d</kbd> then <kbd>1</kbd>–<kbd>7</kbd> labels not a fit.
+        </div>
+      ) : null}
+
+      {labeling ? (
+        <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950" role="note">
+          <Tag className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>
+            <span className="font-medium">Labeling for model evaluation.</span> <kbd>s</kbd> marks a posting a fit,{" "}
+            <kbd>d</kbd> then <kbd>1</kbd>–<kbd>7</kbd> marks it not a fit with the reason, <kbd>j</kbd> skips. Labels only feed{" "}
+            <code>npm run llm:eval</code>: nothing is shortlisted, dismissed or added to the Kanban board. Postings you
+            shortlist or dismiss count as labels too.
+            {counts?.labeled !== undefined ? ` ${counts.labeled} labeled so far.` : ""}
+          </p>
         </div>
       ) : null}
 
@@ -437,7 +534,11 @@ export default function ReviewInbox() {
           <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
             <Inbox className="size-8 text-muted-foreground" aria-hidden="true" />
             <p className="font-medium">
-              {view === "new" ? "Nothing new to review." : `No ${view === "all" ? "" : view} postings.`}
+              {view === "new"
+                ? "Nothing new to review."
+                : labeling
+                  ? "Nothing left to label."
+                  : `No ${view === "all" ? "" : view} postings.`}
             </p>
             <p className="max-w-md text-sm text-muted-foreground">
               {nothingConfigured
@@ -460,6 +561,7 @@ export default function ReviewInbox() {
           >
             {groups.map((group, index) => {
               const item = group.primary;
+              const fit = fitItem(group).fit;
               const salary = formatSalary(item);
               const sourceSet = [...new Set(group.items.flatMap((entry) => entry.sightings.map((sighting) => sighting.source)))];
               return (
@@ -480,7 +582,10 @@ export default function ReviewInbox() {
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <p className="font-medium leading-snug">{item.title}</p>
+                    <div className="flex min-w-0 items-start gap-2">
+                      <FitBadge fit={fit} />
+                      <p className="font-medium leading-snug">{item.title}</p>
+                    </div>
                     <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                       {formatAge(item.postedAt ?? item.firstSeenAt)}
                     </span>
@@ -507,6 +612,15 @@ export default function ReviewInbox() {
                     ))}
                     {item.triage === "shortlisted" ? (
                       <Badge className="text-[11px]">Shortlisted</Badge>
+                    ) : null}
+                    {fit?.dealbreaker ? (
+                      <Badge
+                        variant="outline"
+                        className="max-w-64 justify-start border-amber-300 bg-amber-50 text-[11px] text-amber-900"
+                        title={fit.dealbreaker}
+                      >
+                        <span className="truncate">⚠ {fit.dealbreaker}</span>
+                      </Badge>
                     ) : null}
                   </div>
                 </div>
@@ -543,6 +657,26 @@ export default function ReviewInbox() {
                   {[...new Set(current.items.map((item) => item.locationText ?? "Not stated"))].join(" · ")}
                 </p>
 
+                {labeling ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => void act({ label: "fit" }, "Labeled a fit", "label")} disabled={busy}>
+                    <Check data-icon="inline-start" />
+                    Fit <kbd className="ml-1 opacity-60">s</kbd>
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setDismissing((value) => !value)} disabled={busy} aria-expanded={dismissing}>
+                    <ThumbsDown data-icon="inline-start" />
+                    Not a fit <kbd className="ml-1 opacity-60">d</kbd>
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => select(Math.min(selectedIndex + 1, Math.max(groups.length - 1, 0)))}>
+                    <SkipForward data-icon="inline-start" />
+                    Skip <kbd className="ml-1 opacity-60">j</kbd>
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => openExternal(bestLink(detail ?? current.primary))}>
+                    <ExternalLink data-icon="inline-start" />
+                    Open posting <kbd className="ml-1 opacity-60">o</kbd>
+                  </Button>
+                </div>
+                ) : (
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => void act({ action: "shortlist" }, "Shortlisted and added to the Kanban board")} disabled={busy}>
                     <Star data-icon="inline-start" />
@@ -567,6 +701,7 @@ export default function ReviewInbox() {
                     </Button>
                   ) : null}
                 </div>
+                )}
 
                 {dismissing ? (
                   <div className="flex flex-wrap gap-2 rounded-md border border-dashed p-2" aria-label="Dismiss reason">
@@ -575,12 +710,23 @@ export default function ReviewInbox() {
                         key={reason.key}
                         size="sm"
                         variant="secondary"
-                        onClick={() => void act({ action: "dismiss", reason: reason.key }, `Dismissed: ${reason.label}`)}
+                        onClick={() =>
+                          labeling
+                            ? void act({ label: "not_fit", reason: reason.key }, `Labeled not a fit: ${reason.label}`, "label")
+                            : void act({ action: "dismiss", reason: reason.key }, `Dismissed: ${reason.label}`)
+                        }
                       >
                         <kbd className="opacity-60">{index + 1}</kbd> {reason.label}
                       </Button>
                     ))}
                   </div>
+                ) : null}
+
+                {detail?.evalLabel ? (
+                  <p className="text-sm text-muted-foreground">
+                    Labeled for evaluation: {detail.evalLabel.label === "fit" ? "a fit" : "not a fit"}
+                    {detail.evalLabel.reason ? ` (${DISMISS_REASONS.find((reason) => reason.key === detail.evalLabel?.reason)?.label ?? detail.evalLabel.reason})` : ""}.
+                  </p>
                 ) : null}
 
                 {current.primary.application ? (
@@ -610,7 +756,8 @@ export default function ReviewInbox() {
                     ))}
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="flex flex-col gap-4">
+                {detail ? <FitPanel fit={detail.fit} /> : null}
                 {detail === undefined ? (
                   <p className="text-sm text-muted-foreground">Loading description…</p>
                 ) : detail.descriptionHtml ? (

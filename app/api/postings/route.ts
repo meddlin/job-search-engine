@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const view = searchParams.get("view") ?? "new";
     if (!isReviewView(view)) {
-      return NextResponse.json({ error: "view must be new, shortlisted, dismissed or all" }, { status: 400 });
+      return NextResponse.json({ error: "view must be new, shortlisted, dismissed, all or label" }, { status: 400 });
     }
 
     const profiles = await loadProfiles();

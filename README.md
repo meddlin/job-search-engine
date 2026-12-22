@@ -215,13 +215,13 @@ npm run jobs:ingest
 npm run jobs:ingest -- --source gmail --dry-run
 ```
 
-`jobs:ingest` options: `--source all|ats|gmail|resolve`, `--dry-run` (Gmail only: parse and print, write
-nothing), `--lookback-days N`, `--company <id>`, and `--refilter` (re-apply the search profiles to
-stored postings).
+`jobs:ingest` options: `--source all|ats|gmail|resolve|screen`, `--dry-run` (Gmail only: parse and print,
+write nothing), `--lookback-days N`, `--company <id>`, and `--refilter` (re-apply the search profiles to
+stored postings). `all` means the three ingestion sources; `screen` runs fit scoring (see below).
 
 Run it on a schedule with the worker. It checks every minute and runs the employer boards every 6
-hours, and Gmail and then the alert resolver every hour (`JOB_ATS_INTERVAL_MINUTES`,
-`JOB_GMAIL_INTERVAL_MINUTES`, `JOB_RESOLVER_INTERVAL_MINUTES`). State is kept
+hours, and Gmail, the alert resolver and then fit scoring every hour (`JOB_ATS_INTERVAL_MINUTES`,
+`JOB_GMAIL_INTERVAL_MINUTES`, `JOB_RESOLVER_INTERVAL_MINUTES`, `JOB_SCREEN_INTERVAL_MINUTES`). State is kept
 in the `source_runs` table, so a restart or a laptop waking from sleep catches up.
 
 ```bash
@@ -234,8 +234,8 @@ docker compose --profile worker up -d worker
 
 **Local LLM only.** The deterministic parsers handle known alert layouts. When one can't, the Gmail
 script asks your local Ollama server (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`, default `qwen3:8b`) and
-keeps only answers whose title and link appear in the email. Set `OLLAMA_ENABLED=0` to turn it off.
-No hosted LLM API is used.
+keeps only answers whose title and link appear in the email. Set `OLLAMA_ENABLED=0` to turn it (and
+fit scoring) off. No hosted LLM API is used.
 
 ### Resume Library
 
@@ -276,6 +276,80 @@ The tables come from `npx prisma db push`, or from
 ```bash
 docker exec job-search-postgres psql -U jobsearch -d jobsearch -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
 ```
+
+### Fit Scoring
+
+Each posting in the review inbox gets an advisory **fit score** (0–100) from your local Ollama
+model (`OLLAMA_MODEL`), with "why it fits", concerns, dealbreakers and the posting's hard
+requirements marked ✔ covered, ◐ partial or ✘ gap. Nothing leaves your machine and nothing is
+decided for you: the score only orders and annotates the inbox.
+
+- **What is scored.** The postings the inbox's New view shows (matched a search profile, open,
+  fresh, not yet shortlisted or dismissed) that have at least 200 characters of description and no
+  score yet from the current model and prompt version, or whose content changed since. Alert-only
+  postings have no description, so they wait until the alert resolver finds the employer's posting.
+- **When.** The worker runs it after the ingestion sources (every hour by default,
+  `JOB_SCREEN_INTERVAL_MINUTES`), newest postings first and one at a time. Each run stops after 30
+  postings (`JOB_SCREEN_MAX_PER_RUN`) or 10 minutes (`JOB_SCREEN_MAX_MINUTES`), whichever comes
+  first; the rest wait for the next run. Run it by hand with `npm run jobs:ingest -- --source screen`
+  or **Run now** on the Sources page.
+- **What the model sees.** A summary built in code from your **approved** experience-bank bullets for
+  the posting's track (SWE or AppSec; untagged bullets count for both), your search profiles' target
+  roles and work arrangement, your last 20 shortlist/dismiss decisions (title and reason) as
+  examples, and the posting, delimited as untrusted data. With no approved bullets it falls back to
+  your roles' titles, then to the target roles alone, and the inbox says so.
+- **Guards, all deterministic** (`lib/llm/postingGuard.ts`, `lib/screening/validate.ts`):
+  - the posting guard removes hidden HTML (`display:none`, `hidden`, `aria-hidden`, zero font size,
+    white or transparent text, off-screen positioning, comments), zero-width, bidirectional-control
+    and other invisible characters, and instruction-shaped lines ("ignore previous instructions",
+    "if you are an AI…", chat-template markup) before the model sees the text. Hidden HTML is also
+    dropped at ingest, so it never reaches the stored description;
+  - the call offers the model no tools, and its output is constrained to a JSON schema at
+    temperature 0;
+  - every requirement the model quotes must be an exact substring of the posting (whitespace aside),
+    or it is dropped; the score is rounded and clamped to 0–100, lists are capped, and a verdict two
+    bands away from the score fails validation;
+  - a reply that fails validation is stored as a failed screen (with the reply, for debugging) and is
+    never shown as a score.
+- **In the inbox.** A score badge on every row (a dashed `–` when there is none yet, with the reason
+  in the detail pane), dealbreakers flagged on the row, the reasons and requirement chips in the
+  detail pane, and **Sort by fit** (`f`, remembered). Sort by fit orders by the score minus 10 per
+  dealbreaker (at most 20), plus up to 3 for a fresh posting and 2 for a stated salary; unscored
+  postings go last.
+
+Screens are stored in `job_screens` (model, prompt version, score, verdict, the validated result,
+a hash of everything sent to the model, timings). Apply the schema with `npx prisma db push` or
+`prisma/migrations/20261221000000_add_fit_screening/migration.sql`.
+
+### Model Evaluation
+
+How large a model is worth running depends on your machine and your taste, so measure it:
+
+```bash
+npm run llm:eval
+```
+
+It screens a sample of **your own labeled postings** with every installed chat model (or those you
+name with `--models a,b`), using exactly the production prompt and checks, and prints a table:
+
+- **Agree / Kappa:** how often the model's call (verdict strong or possible) matches your label, and
+  how much better than chance that is;
+- **ROC AUC (± standard error) and P@k:** how well `fitScore` ranks your fits above your not-fits;
+- **Repeat:** run-to-run consistency on postings screened twice (same verdict, score drift);
+- **Valid:** the share of replies that passed validation;
+- **s/posting** and the model's load time.
+
+It then recommends an `OLLAMA_MODEL`, and says plainly whether a larger model is worth pulling (and
+which one fits your memory). Labels are your shortlists (fit) and dismissals (not a fit, with the
+reason). Until you have a few dozen, use the inbox's **Label** view: `s` marks a posting a fit and `d`
+then `1`–`7` marks it not a fit; these labels feed only the evaluation and never shortlist, dismiss or
+touch the Kanban board.
+
+Runs are capped: `--sample` postings per model (default 40), `--repeat` postings screened twice
+(default 5), and `--budget-minutes` for the whole run (default 20), shared between models; a model
+that runs out of time is measured on what it finished. Each model is unloaded after its turn. The
+evaluation writes nothing to the database; the report goes to `reports/llm-eval/` (gitignored, since
+it lists your decisions) as Markdown and JSON.
 
 ### Tailored Resumes
 
