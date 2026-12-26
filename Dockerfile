@@ -1,6 +1,6 @@
 # Typst CLI for tailored-resume PDF export (Apache-2.0): the static musl build,
 # pinned by version and SHA-256 (from the GitHub release's asset digests).
-FROM alpine:3.22 AS typst
+FROM alpine:3.25 AS typst
 ARG TARGETARCH
 ARG TYPST_VERSION=0.15.1
 ARG TYPST_SHA256_AMD64=a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
